@@ -46,7 +46,7 @@ python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.g
 python3 -m http.server <端口> --bind 127.0.0.1
 ```
 
-用 Playwright headless MCP 打开 `http://127.0.0.1:<端口>/`，再以 `browser_run_code_unsafe` 的 `filename` 参数运行 `tests/tilt.playwright.js`。脚本创建独立的 390×844、`hasTouch: true` 浏览器 context，不改日常浏览器存档；截图保存到 `/workspace/hecheng/shots-tilt/`（在其他目录运行时请调整脚本路径并先创建截图目录）。返回值列出检查结果：
+用 Playwright headless MCP 打开 `http://127.0.0.1:<端口>/`，再以 `browser_run_code_unsafe` 的 `filename` 参数运行 `tests/tilt.playwright.js`。脚本创建独立的 390×844、`hasTouch: true` 浏览器 context，不改日常浏览器存档；截图保存到 `shots-tilt/`（在其他目录运行时请调整脚本路径并先创建截图目录）。返回值列出检查结果：
 
 - 方向键、A/D 侧向漂移和休眠唤醒；松手回正。
 - 合成 `deviceorientation` 事件，`gamma=30/-30` 向两侧漂移；`gamma=±2`、`beta=60` 不产生死区漂移；横屏 90° 映射。
