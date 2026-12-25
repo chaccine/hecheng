@@ -40,11 +40,11 @@ const baseUrl = `http://127.0.0.1:${port}/`;
 const browser = await chromium.launch({
   executablePath: '/usr/bin/google-chrome',
   headless: true,
-  args: ['--no-sandbox', '--disable-gpu']
+  args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage']
 });
 
 async function runProfile(name, viewport, shotPath, finalSkin) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
   const page = await context.newPage();
   const consoleErrors = [];
   const pageErrors = [];
@@ -204,5 +204,5 @@ try {
   console.log(JSON.stringify({ ok: true, desktop, mobile }, null, 2));
 } finally {
   await browser.close();
-  server.close();
+  server.closeAllConnections?.(); server.close(); process.exit(0);
 }
