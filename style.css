@@ -164,16 +164,15 @@ body.overclock-active #app {
   width: 100%;
   aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 26%, #45413e, #2b2929 52%, #1d1c1e);
-  box-shadow: inset 0 1px 0 #ffffff28, inset 0 -1px 0 #00000070, 0 6px 14px -4px #0000007a;
+  background: transparent;
+  box-shadow: 0 6px 14px -4px #00000080;
 }
 
 .component img {
-  width: 82%;
-  height: 82%;
+  width: 100%;
+  height: 100%;
   display: block;
   pointer-events: none;
-  filter: drop-shadow(0 2px 3px #00000068);
 }
 
 /* ====== Buttons ====== */
@@ -1077,8 +1076,14 @@ body.overclock-active #oc-label {
   height: calc(52 * var(--u));
 }
 
+.dex-cell.locked .component {
+  background: #14171c;
+  border: 1px dashed #ffffff24;
+  box-shadow: none;
+}
+
 .dex-cell.locked .component img {
-  filter: brightness(0) opacity(0.32);
+  filter: brightness(0) opacity(0.28);
 }
 
 .dex-cell h2 {

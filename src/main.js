@@ -3,10 +3,14 @@
 import {
   MAX_LEVEL,
   COMPONENTS,
-  PART_SVGS,
   getComponent,
   pickRandomSpawnLevel
 } from './core/components.js';
+import {
+  getBallSprite,
+  getBallDataUrl,
+  prewarmBallSprites
+} from './ui/component-sprites.js';
 
 import {
   CHALLENGES,
@@ -95,89 +99,28 @@ import { iconSvg, mountIcons, ACHIEVEMENT_ICONS } from './ui/icons.js';
     document.addEventListener(type, unlockAudioGesture, { capture: true, passive: true });
   }
 
-  // ====== SVG Component Sprites ======
-  const DEFS = `<defs>
-    <radialGradient id="g-body" cx="35%" cy="28%" r="72%">
-      <stop offset="0%" stop-color="#48433f"/>
-      <stop offset="56%" stop-color="#2c2a2c"/>
-      <stop offset="100%" stop-color="#1b1c20"/>
-    </radialGradient>
-    <linearGradient id="g-rim" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#fff4de" stop-opacity=".35"/>
-      <stop offset="55%" stop-color="#e5b878" stop-opacity=".12"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity=".45"/>
-    </linearGradient>
-  </defs>`;
-
-  function buildSvgDataUrl(partSvg, level) {
-    const comp = getComponent(level);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${DEFS}
-      <circle cx="50" cy="50" r="47" fill="url(#g-body)" stroke="url(#g-rim)" stroke-width="2"/>
-      <circle cx="50" cy="50" r="43.5" fill="none" stroke="${comp.accentColor}" stroke-opacity=".22" stroke-width="1"/>
-      <g transform="translate(8 8) scale(0.84)">${partSvg}</g>
-    </svg>`;
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-  }
-
-  const spriteUrls = PART_SVGS.map((svg, i) => buildSvgDataUrl(svg, i + 1));
-  const images = spriteUrls.map(url => {
-    const img = new Image();
-    img.src = url;
-    return img;
-  });
-  const spriteCanvases = [];
-
-  function prepareSprites() {
-    for (let i = 0; i < MAX_LEVEL; i++) {
-      const size = Math.max(64, Math.round(COMPONENTS[i].diameter * 2.2));
-      const c = document.createElement('canvas');
-      c.width = c.height = size;
-      const g = c.getContext('2d');
-      if (images[i].complete && images[i].naturalWidth) {
-        g.drawImage(images[i], 0, 0, size, size);
-      }
-      spriteCanvases[i] = c;
-    }
-  }
-
+  // ====== Offscreen Pre-baked Macro Component Ball Sprites ======
   function makeComponentEl(level, variant = 'normal') {
     const comp = getComponent(level);
     const wrap = document.createElement('div');
     wrap.className = 'component';
-    if (variant === 'gold') wrap.style.boxShadow = '0 0 12px #f5cd8caa, inset 0 0 0 2px #f5cd8c';
-    else if (variant === 'cold') wrap.style.boxShadow = '0 0 10px #ff7b54aa, inset 0 0 0 2px #ff7b54';
+    if (variant === 'gold') wrap.style.boxShadow = '0 0 12px #f5cd8caa';
+    else if (variant === 'cold') wrap.style.boxShadow = '0 0 10px #ff7b54aa';
     const img = document.createElement('img');
-    img.src = spriteUrls[comp.level - 1];
+    img.src = getBallDataUrl(comp.level, variant);
     img.alt = comp.name;
     wrap.append(img);
     return wrap;
   }
 
   function drawDisc(c, level, x, y, diameter, angle = 0, alpha = 1, stretch = 0, stretchAngle = 0, variant = 'normal') {
-    const sprite = spriteCanvases[level - 1];
+    const sprite = getBallSprite(level, Math.ceil(diameter * dpr), variant);
     const r = diameter / 2;
     c.save();
     c.globalAlpha = alpha;
     c.translate(x, y);
 
-    if (variant === 'gold') {
-      c.save();
-      // 预绘光晕替代 shadowBlur：外圈宽而淡 + 中圈 + 清晰描边
-      c.beginPath();
-      c.arc(0, 0, r + 2.5, 0, Math.PI * 2);
-      c.strokeStyle = '#f5cd8c';
-      c.globalAlpha = alpha * 0.16;
-      c.lineWidth = 7.5;
-      c.stroke();
-      c.globalAlpha = alpha * 0.32;
-      c.lineWidth = 4.6;
-      c.stroke();
-      c.globalAlpha = alpha;
-      c.strokeStyle = '#ffd97d';
-      c.lineWidth = 2.4;
-      c.stroke();
-      c.restore();
-    } else if (variant === 'cold') {
+    if (variant === 'cold') {
       const pulse = 0.55 + 0.45 * Math.sin(feedbackTime * 0.009);
       c.save();
       c.strokeStyle = `rgba(255, 118, 84, ${pulse.toFixed(2)})`;
@@ -195,11 +138,7 @@ import { iconSvg, mountIcons, ACHIEVEMENT_ICONS } from './ui/icons.js';
       c.rotate(-stretchAngle);
     }
     c.rotate(angle);
-    if (sprite && sprite.width) {
-      c.drawImage(sprite, -r, -r, diameter, diameter);
-    } else if (images[level - 1].complete) {
-      c.drawImage(images[level - 1], -r, -r, diameter, diameter);
-    }
+    c.drawImage(sprite, -r, -r, diameter, diameter);
     c.restore();
 
     // Variant crisp badge (unrotated)
@@ -916,7 +855,7 @@ import { iconSvg, mountIcons, ACHIEVEMENT_ICONS } from './ui/icons.js';
     }
     detail.innerHTML = `
       <div class="dex-detail-top">
-        <div class="component dex-detail-disc"><img src="${spriteUrls[level - 1]}" alt="${comp.name}"></div>
+        <div class="component dex-detail-disc"><img src="${getBallDataUrl(level)}" alt="${comp.name}"></div>
         <div class="dex-detail-head">
           <h2>${comp.name} <span class="dex-role-tag">${comp.role}</span></h2>
           <div class="dex-en">${comp.enName}</div>
@@ -1035,7 +974,7 @@ import { iconSvg, mountIcons, ACHIEVEMENT_ICONS } from './ui/icons.js';
       seedCode: session.dailyRng ? session.dailyRng.seedCode : null,
       score: Math.max(session.score, session.mode === 'normal' ? bests.normal : 0),
       highest: session.score > 0 ? session.highest : highLevel,
-      highestSprite: spriteCanvases[(session.score > 0 ? session.highest : highLevel) - 1],
+      highestSprite: getBallSprite(session.score > 0 ? session.highest : highLevel, 256, 'normal'),
       merges: session.merges || lifetimeStats.totalMerges,
       maxCombo: session.maxCombo || lifetimeStats.bestCombo,
       unlockedCount: unlocked.size,
@@ -2112,14 +2051,9 @@ import { iconSvg, mountIcons, ACHIEVEMENT_ICONS } from './ui/icons.js';
   new ResizeObserver(resize).observe(app);
   window.addEventListener('resize', resize);
 
-  Promise.all(images.map(img => img.complete && img.naturalWidth ? Promise.resolve() : new Promise(res => {
-    img.addEventListener('load', res, { once: true });
-    img.addEventListener('error', res, { once: true });
-  }))).then(() => {
-    prepareSprites();
-    paintBackgroundParts();
-    needsRender = true;
-  });
+  prewarmBallSprites();
+  paintBackgroundParts();
+  needsRender = true;
 
   window.__game = {
     spawn(level, x, y, variant = 'normal') {
