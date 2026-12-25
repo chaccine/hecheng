@@ -5,46 +5,61 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#141518">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="description" content="从一颗电阻，到一枚 CPU。元件合成 2.0 电子工作台版：无尽经典、电路任务挑战与电子元件参数百科。">
+  <meta name="description" content="从一颗电阻，到一枚 CPU。元件合成 3.0 终极实验室版：主动实验室道具、沉金/虚焊变异、每日种子实验赛、12 枚工程成就与 3 套 PCB 基板皮肤。">
   <link rel="icon" href="data:,">
-  <title>元件合成 2.0 · 电子工作台</title>
+  <title>元件合成 3.0 · 终极实验室</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="vendor/matter.min.js"></script>
   <script defer src="tilt.js"></script>
   <script type="module" src="src/main.js"></script>
 </head>
-<body>
+<body data-skin="enig">
   <div id="workbench-shell">
     <canvas id="pcb-bg" aria-hidden="true"></canvas>
 
     <!-- 桌面端左侧工作台控制面板 -->
-    <aside id="panel-left" class="wb-panel" aria-label="工作台控制台">
+    <aside id="panel-left" class="wb-panel" aria-label="实验室控制台">
       <div class="wb-brand">
-        <div class="wb-brand-badge">LAB v2.0</div>
+        <div class="wb-brand-row">
+          <span class="wb-brand-badge">LAB v3.0</span>
+          <span class="wb-brand-sub">ULTIMATE LAB</span>
+        </div>
         <div class="wb-brand-title">元件合成</div>
-        <div class="wb-brand-sub">ELECTRONICS WORKBENCH</div>
       </div>
 
       <section class="wb-card">
-        <div class="wb-card-title">运行模式</div>
+        <div class="wb-card-title">实验模式</div>
         <div class="wb-mode-tabs" role="tablist" aria-label="切换游戏模式">
           <button id="wb-mode-normal" class="wb-tab active" role="tab" aria-selected="true">经典无尽</button>
           <button id="wb-mode-challenge" class="wb-tab" role="tab" aria-selected="false">电路挑战</button>
+          <button id="wb-mode-daily" class="wb-tab" role="tab" aria-selected="false">每日实验赛</button>
           <button id="wb-mode-tilt" class="wb-tab" role="tab" aria-selected="false">摇摆体感</button>
         </div>
       </section>
 
-      <!-- 经典/摇摆遥测卡片 -->
+      <section class="wb-card">
+        <div class="wb-card-title">PCB 基板皮肤</div>
+        <div class="wb-skin-tabs" role="radiogroup" aria-label="选择 PCB 基板皮肤">
+          <button class="wb-skin-btn active" data-skin-pick="enig">沉金黑</button>
+          <button class="wb-skin-btn" data-skin-pick="green">阻焊绿</button>
+          <button class="wb-skin-btn" data-skin-pick="tek">荧光蓝</button>
+        </div>
+      </section>
+
+      <!-- 经典/每日/摇摆遥测卡片 -->
       <section id="wb-telemetry-card" class="wb-card">
-        <div class="wb-card-title">本局遥测</div>
+        <div class="wb-card-head">
+          <span id="wb-tele-title" class="wb-card-title">本局遥测</span>
+          <span id="wb-daily-chip" class="wb-chip" hidden>SEED</span>
+        </div>
         <dl class="wb-stats-grid">
           <div><dt>最高元件</dt><dd id="wb-highest">电阻</dd></div>
           <div><dt>合成次数</dt><dd id="wb-merges" class="number">0</dd></div>
           <div><dt>最高连击</dt><dd id="wb-combo" class="number">×0</dd></div>
-          <div><dt>超载触发</dt><dd id="wb-oc-count" class="number">0</dd></div>
+          <div><dt>沉金 / 返修</dt><dd id="wb-specials" class="number">0 / 0</dd></div>
         </dl>
         <div class="wb-record-row">
-          <span>历史最高</span>
+          <span id="wb-best-label">历史最高</span>
           <strong id="wb-best-display" class="number accent">0</strong>
         </div>
       </section>
@@ -66,19 +81,19 @@
       </section>
 
       <section class="wb-card wb-actions-card">
-        <div class="wb-card-title">快捷工具</div>
+        <div class="wb-card-title">实验室工具</div>
         <div class="wb-btn-grid">
           <button id="wb-open-dex" class="button secondary wb-btn">元件图鉴</button>
-          <button id="wb-open-challenges" class="button secondary wb-btn">挑战关卡</button>
+          <button id="wb-open-ach" class="button secondary wb-btn">成就 <span id="wb-ach-count" class="number">0/12</span></button>
+          <button id="wb-export-png" class="button secondary wb-btn">导出战绩 PNG</button>
           <button id="wb-mute" class="button secondary wb-btn" aria-pressed="false">音效：开</button>
-          <button id="wb-settings" class="button secondary wb-btn">声音设置</button>
           <button id="wb-restart" class="button secondary wb-btn">重开本局</button>
           <button id="wb-home" class="button secondary wb-btn">返回主页</button>
         </div>
       </section>
     </aside>
 
-    <!-- 核心游戏区（桌面端居中工作台，手机端全屏竖屏） -->
+    <!-- 核心游戏区 -->
     <main id="app" aria-label="元件合成">
       <canvas id="background-parts" aria-hidden="true"></canvas>
       <canvas id="dust" aria-hidden="true"></canvas>
@@ -92,25 +107,32 @@
           <div id="title-cap" class="title-part"></div>
         </div>
         <div class="title-copy">
-          <span class="title-badge number">WORKBENCH 2.0</span>
+          <span class="title-badge number">ULTIMATE LAB v3.0</span>
           <h1>元件合成</h1>
           <p class="label">从一颗电阻，到一枚 CPU</p>
         </div>
         <div class="title-actions">
           <button id="start" class="button primary">开始经典无尽</button>
-          <button id="start-challenge" class="button challenge-cta">
-            <span>电路任务挑战</span>
-            <span id="title-stars" class="cta-pill number">★ 0/24</span>
-          </button>
           <div class="mode-actions">
+            <button id="start-challenge" class="button challenge-cta">
+              <span>电路挑战</span>
+              <span id="title-stars" class="cta-pill number">★ 0/24</span>
+            </button>
+            <button id="start-daily" class="button daily-cta">
+              <span>每日实验赛</span>
+              <span id="title-daily-date" class="cta-pill number">12-25</span>
+            </button>
+          </div>
+          <div class="title-sub-actions">
             <button id="start-tilt" class="button secondary">摇摆体感</button>
-            <button id="title-dex" class="button secondary">元件图鉴 <span id="title-count" class="number">1/10</span></button>
+            <button id="title-dex" class="button secondary">图鉴 <span id="title-count" class="number">1/10</span></button>
+            <button id="title-ach" class="button secondary">成就 <span id="title-ach-count" class="number">0/12</span></button>
           </div>
         </div>
         <div class="title-best-bar">
           <div><span class="label">经典最高</span><strong id="title-best" class="number accent">0</strong></div>
+          <div><span class="label">今日最佳</span><strong id="title-daily-best" class="number cyan">0</strong></div>
           <div><span class="label">摇摆最高</span><strong id="title-tilt-best" class="number accent">0</strong></div>
-          <div><span class="label">挑战星数</span><strong id="title-best-stars" class="number cyan">0/24</strong></div>
         </div>
       </section>
 
@@ -127,8 +149,8 @@
             <div id="next-piece" class="next-piece"></div>
           </div>
           <div class="tools">
-            <button id="open-challenges" class="button secondary icon-button" aria-label="电路挑战关卡" title="电路挑战关卡">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>
+            <button id="open-ach" class="button secondary icon-button" aria-label="工程成就徽章" title="工程成就徽章">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8m-4-4v4m-5-9a5 5 0 0 0 10 0V4H7v8Zm10-6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3"/></svg>
             </button>
             <button id="open-dex" class="button secondary icon-button" aria-label="元件图鉴" title="元件图鉴">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-3-2-7-2-10-1v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-3-1-7-1-10 1Zm0 0v15M5 8h4M5 12h4m6-4h4m-4 4h4"/></svg>
@@ -136,7 +158,7 @@
             <button id="mute" class="button secondary icon-button" aria-label="关闭音效" aria-pressed="false" title="关闭音效">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 6 8H3v8h3l5 4Z"/><g class="sound-on"><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></g><g class="sound-off"><path d="m16 9 6 6m0-6-6 6"/></g></svg>
             </button>
-            <button id="open-settings" class="button secondary icon-button" aria-label="声音设置" aria-haspopup="dialog" aria-controls="settings-screen" aria-expanded="false" title="声音设置">
+            <button id="open-settings" class="button secondary icon-button" aria-label="设置与皮肤" aria-haspopup="dialog" aria-controls="settings-screen" aria-expanded="false" title="设置与皮肤">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v5m0 4v9M12 3v10m0 4v4M20 3v2m0 4v12M1 8h6m2 9h6m2-12h6"/></svg>
             </button>
             <button id="btn-restart-hud" class="button secondary icon-button" aria-label="重新开始" title="重新开始">
@@ -148,12 +170,21 @@
         <!-- 挑战模式目标条 -->
         <div id="challenge-strip" hidden>
           <div class="ch-strip-left">
-            <span id="ch-strip-code" class="wb-chip">LAB-01</span>
+            <button id="ch-strip-code" class="wb-chip" title="切换关卡">LAB-01</button>
             <div id="ch-strip-targets" class="ch-strip-targets"></div>
           </div>
           <div class="ch-strip-right">
             <span class="ch-steps-pill">剩 <strong id="ch-strip-steps" class="number">16</strong> 步</span>
           </div>
+        </div>
+
+        <!-- 每日种子实验赛条 -->
+        <div id="daily-strip" hidden>
+          <div class="ch-strip-left">
+            <span id="daily-strip-date" class="wb-chip">2026-12-25</span>
+            <span id="daily-strip-seed" class="number daily-seed-text">SEED-000000</span>
+          </div>
+          <span class="ch-steps-pill">今日最佳 <strong id="daily-strip-best" class="number cyan">0</strong></span>
         </div>
 
         <!-- 超载狂热能量条 -->
@@ -178,6 +209,10 @@
         <!-- 物理合成棋盘 -->
         <div id="board" tabindex="0" role="application" aria-label="左右拖动瞄准，松手落下元件。也可使用左右方向键和空格。">
           <canvas id="canvas" aria-label="元件合成游戏区域"></canvas>
+          <div id="tool-banner" role="status" hidden>
+            <span id="tool-banner-text">🎯 点击棋盘元件</span>
+            <button id="tool-banner-cancel" class="tool-cancel-btn">取消</button>
+          </div>
           <div id="danger-line">
             <span class="danger-tag">警戒线 <em id="danger-timer" class="number" hidden>2.0s</em></span>
             <div id="danger-bar-wrap" hidden><div id="danger-bar-fill"></div></div>
@@ -187,6 +222,26 @@
 
         <canvas id="effects" aria-hidden="true"></canvas>
         <div id="unlock-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+        <!-- 实验室 4 大主动道具栏 -->
+        <div id="tool-dock" aria-label="实验室主动道具">
+          <div class="energy-pill" title="实验室能量（合成自动充能，沉金件额外+20）">
+            <span class="energy-bolt">⚡</span>
+            <strong id="lab-energy" class="number">60</strong>
+          </div>
+          <button id="tool-swap" class="tool-btn" data-tool="swap" title="探针换序：互换当前与下一个元件（消耗 15 能量）">
+            <span class="tool-name">换序</span><span class="tool-cost number">15</span>
+          </button>
+          <button id="tool-desolder" class="tool-btn" data-tool="desolder" title="吸锡枪：点击拆除棋盘任意元件（消耗 30 能量）">
+            <span class="tool-name">吸锡</span><span class="tool-cost number">30</span>
+          </button>
+          <button id="tool-degauss" class="tool-btn" data-tool="degauss" title="消磁震盘：电磁微震摇松卡死元件堆（消耗 35 能量）">
+            <span class="tool-name">震盘</span><span class="tool-cost number">35</span>
+          </button>
+          <button id="tool-boost" class="tool-btn" data-tool="boost" title="超频脉冲：强行升级 Lv.1–7 元件 +1 级（消耗 45 能量）">
+            <span class="tool-name">超频</span><span class="tool-cost number">45</span>
+          </button>
+        </div>
 
         <footer class="footer">
           <button id="clear-screen" class="clear-button" disabled aria-label="清屏，已充能，棋盘为空" aria-describedby="clear-status">
@@ -219,19 +274,43 @@
           <h1>电路任务挑战</h1>
           <span id="challenge-total-stars" class="number cyan">★ 0/24</span>
         </header>
-        <p class="challenge-intro">8 个渐进电子工程实验：限定步数合成目标器件组合，赢取 1–3 星实验评级。</p>
+        <p class="challenge-intro">8 个渐进电子工程实验：限定步数合成目标器件组合，高阶关卡含虚焊故障件返修挑战。</p>
         <div id="challenge-list" class="challenge-list"></div>
+      </section>
+
+      <!-- 12 枚工程成就徽章墙抽屉 -->
+      <section id="achievements-screen" aria-label="工程成就徽章墙" hidden>
+        <header class="dex-header">
+          <button id="ach-back" class="back-button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4-6 6 6 6"/></svg>返回</button>
+          <h1>工程成就徽章</h1>
+          <span id="ach-count" class="number cyan">0/12</span>
+        </header>
+        <div class="ach-toolbar">
+          <p class="challenge-intro">记录你在实验室中的每一次高光时刻。</p>
+          <button id="ach-export-png" class="button challenge-cta ch-play-btn">导出战绩卡 PNG</button>
+        </div>
+        <div id="ach-grid" class="ach-grid"></div>
       </section>
 
       <div id="cpu-flash" aria-hidden="true" hidden></div>
 
-      <!-- 声音设置弹窗 -->
+      <!-- 设置与 PCB 皮肤弹窗 -->
       <div id="settings-screen" class="overlay settings-overlay" hidden>
         <section class="modal glass settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
           <header class="settings-header">
-            <h1 id="settings-title">声音设置</h1>
-            <button id="close-settings" class="button secondary icon-button" aria-label="关闭声音设置" title="关闭声音设置">✕</button>
+            <h1 id="settings-title">实验室设置</h1>
+            <button id="close-settings" class="button secondary icon-button" aria-label="关闭设置" title="关闭设置">✕</button>
           </header>
+          <div class="audio-setting">
+            <div class="audio-setting-heading">
+              <label>PCB 基板皮肤</label>
+            </div>
+            <div class="wb-skin-tabs" role="radiogroup" aria-label="切换 PCB 皮肤">
+              <button class="wb-skin-btn active" data-skin-pick="enig">沉金黑</button>
+              <button class="wb-skin-btn" data-skin-pick="green">阻焊绿</button>
+              <button class="wb-skin-btn" data-skin-pick="tek">荧光蓝</button>
+            </div>
+          </div>
           <div class="audio-setting">
             <div class="audio-setting-heading">
               <label for="sfx-volume">音效 <output id="sfx-percent" class="number" for="sfx-volume">80%</output></label>
@@ -253,7 +332,7 @@
       <div id="confirm-restart-screen" class="overlay settings-overlay" hidden>
         <section class="modal glass confirm-panel" role="dialog" aria-modal="true" aria-labelledby="confirm-title" tabindex="-1">
           <h1 id="confirm-title">重开本局？</h1>
-          <p class="confirm-copy">当前棋盘进度与本局连击将清空，历史最高分与图鉴解锁会完整保留。</p>
+          <p class="confirm-copy">当前棋盘进度与本局连击将清空，历史最高分、成就与图鉴会完整保留。</p>
           <div class="confirm-actions">
             <button id="cancel-restart" class="button secondary">继续游戏</button>
             <button id="confirm-restart" class="button primary">确认重开</button>
@@ -284,7 +363,10 @@
           <div class="over-actions">
             <button id="next-challenge" class="button challenge-cta" hidden>下一关实验</button>
             <button id="restart" class="button primary">再来一局</button>
-            <button id="over-dex" class="button secondary">元件图鉴</button>
+            <div class="confirm-actions">
+              <button id="over-export-png" class="button secondary">导出战绩 PNG</button>
+              <button id="over-dex" class="button secondary">元件图鉴</button>
+            </div>
           </div>
         </section>
       </div>

@@ -1,6 +1,6 @@
-// 元件合成 2.0 · 纯 WebAudio 电子合成器音效引擎（零外部音频文件）
+// 元件合成 3.0 · 纯 WebAudio 电子合成器音效引擎（零外部音频文件）
 
-const SFX_CAP = 38;
+const SFX_CAP = 40;
 const CPU_VOICES = 14;
 const PENTATONIC = [0, 2, 4, 7, 9];
 
@@ -53,7 +53,7 @@ export class SynthAudioEngine {
       compressor.release.value = 0.14;
 
       sfxFilter.type = 'lowpass';
-      sfxFilter.frequency.value = 5800;
+      sfxFilter.frequency.value = 6000;
       this.musicFilter.type = 'lowpass';
       this.musicFilter.frequency.value = 1400;
 
@@ -64,12 +64,11 @@ export class SynthAudioEngine {
       compressor.connect(master);
       master.connect(this.audio.destination);
 
-      // Build reusable short white-noise buffer for electric arc & solder spark crackles
-      const len = Math.floor(this.audio.sampleRate * 0.18);
+      const len = Math.floor(this.audio.sampleRate * 0.22);
       this.noiseBuffer = this.audio.createBuffer(1, len, this.audio.sampleRate);
       const data = this.noiseBuffer.getChannelData(0);
       for (let i = 0; i < len; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.36));
       }
 
       this.applyVolumes(0);
@@ -103,33 +102,14 @@ export class SynthAudioEngine {
     }
   }
 
-  setMuted(value) {
-    this.muted = Boolean(value);
-    this.applyVolumes();
-  }
-
-  setSfxVolume(value) {
-    this.sfxVolume = clamp(Math.round(Number(value) || 0), 0, 100);
-    this.applyVolumes();
-  }
-
-  setMusicVolume(value) {
-    this.musicVolume = clamp(Math.round(Number(value) || 0), 0, 100);
-    this.applyVolumes();
-  }
-
+  setMuted(value) { this.muted = Boolean(value); this.applyVolumes(); }
+  setSfxVolume(value) { this.sfxVolume = clamp(Math.round(Number(value) || 0), 0, 100); this.applyVolumes(); }
+  setMusicVolume(value) { this.musicVolume = clamp(Math.round(Number(value) || 0), 0, 100); this.applyVolumes(); }
   setMusic(on) {
     this.musicOn = Boolean(on);
-    if (this.musicOn) {
-      this.ensureAudio();
-      this.applyVolumes();
-      this.startMusic();
-    } else {
-      this.applyVolumes();
-      this.stopMusic();
-    }
+    if (this.musicOn) { this.ensureAudio(); this.applyVolumes(); this.startMusic(); }
+    else { this.applyVolumes(); this.stopMusic(); }
   }
-
   intensifyMusic(value) {
     this.musicIntensity = clamp(Number(value) || 0, 0, 1);
     if (this.musicFilter && this.audio) {
@@ -143,24 +123,16 @@ export class SynthAudioEngine {
     const gain = this.audio.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(frequency, start);
-    if (slideTo !== null) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), start + duration);
-    }
+    if (slideTo !== null) osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), start + duration);
     gain.gain.setValueAtTime(0, start);
     gain.gain.linearRampToValueAtTime(volume, start + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
     gain.gain.linearRampToValueAtTime(0, start + duration + 0.025);
-    osc.connect(gain);
-    gain.connect(bus);
-    osc.start(start);
-    osc.stop(start + duration + 0.04);
+    osc.connect(gain); gain.connect(bus);
+    osc.start(start); osc.stop(start + duration + 0.04);
     const voices = tracked ? this.musicVoices : this.sfxVoices;
     voices.add(osc);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-      voices.delete(osc);
-    };
+    osc.onended = () => { osc.disconnect(); gain.disconnect(); voices.delete(osc); };
   }
 
   arcSpark(start, duration, volume, centerFreq = 2600) {
@@ -170,22 +142,14 @@ export class SynthAudioEngine {
     const bp = this.audio.createBiquadFilter();
     bp.type = 'bandpass';
     bp.frequency.setValueAtTime(centerFreq, start);
-    bp.Q.value = 3.2;
+    bp.Q.value = 3.0;
     const gain = this.audio.createGain();
     gain.gain.setValueAtTime(volume, start);
     gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-    src.connect(bp);
-    bp.connect(gain);
-    gain.connect(this.sfxBus);
-    src.start(start);
-    src.stop(start + duration + 0.02);
+    src.connect(bp); bp.connect(gain); gain.connect(this.sfxBus);
+    src.start(start); src.stop(start + duration + 0.02);
     this.sfxVoices.add(src);
-    src.onended = () => {
-      src.disconnect();
-      bp.disconnect();
-      gain.disconnect();
-      this.sfxVoices.delete(src);
-    };
+    src.onended = () => { src.disconnect(); bp.disconnect(); gain.disconnect(); this.sfxVoices.delete(src); };
   }
 
   play(kind, level = 1, detail = 1) {
@@ -202,44 +166,64 @@ export class SynthAudioEngine {
         this.tone(this.sfxBus, base * 2, t, 0.045, 0.022, 'sine', 0.002);
         return;
       }
-
       if (kind === 'impact') {
         if (this.sfxVoices.size + 2 > limit) return;
         const freq = 860 / (1 + (level - 1) * 0.42);
         const strength = clamp(detail / 9, 0.2, 1);
         const dur = 0.06 + level * 0.008;
         this.tone(this.sfxBus, freq, t, dur, 0.042 * strength, level < 5 ? 'triangle' : 'sine', 0.002);
-        this.tone(this.sfxBus, freq * 2.35, t, dur * 0.4, 0.016 * strength, 'sine', 0.001);
         return;
       }
-
-      if (kind === 'merge') {
-        if (this.sfxVoices.size + 5 > limit) return;
+      if (kind === 'swap') {
+        this.tone(this.sfxBus, 640, t, 0.06, 0.07, 'triangle', 0.002);
+        this.tone(this.sfxBus, 960, t + 0.05, 0.08, 0.07, 'sine', 0.002);
+        return;
+      }
+      if (kind === 'desolder') {
+        this.arcSpark(t, 0.16, 0.085, 1600);
+        this.tone(this.sfxBus, 540, t, 0.16, 0.08, 'sine', 0.005, false, 180);
+        return;
+      }
+      if (kind === 'degauss') {
+        this.tone(this.sfxBus, 145, t, 0.34, 0.12, 'sawtooth', 0.01, false, 68);
+        this.tone(this.sfxBus, 290, t, 0.28, 0.06, 'triangle', 0.01, false, 120);
+        return;
+      }
+      if (kind === 'boost') {
+        this.arcSpark(t, 0.14, 0.07, 3400);
+        [440, 659.25, 880, 1318.5].forEach((f, i) => {
+          this.tone(this.sfxBus, f, t + i * 0.045, 0.26, 0.075, 'triangle', 0.006);
+        });
+        return;
+      }
+      if (kind === 'reflow') {
+        this.arcSpark(t, 0.18, 0.065, 2900);
+        this.tone(this.sfxBus, 587.33, t + 0.03, 0.25, 0.085, 'sine', 0.008);
+        this.tone(this.sfxBus, 880, t + 0.09, 0.3, 0.085, 'sine', 0.008);
+        return;
+      }
+      if (kind === 'merge' || kind === 'goldMerge') {
+        if (this.sfxVoices.size + 6 > limit) return;
         const comboStep = Math.max(0, (Number(detail) || 1) - 1);
-        // Pitch rises both with component level AND combo chain!
-        const root = scaleNote(level - 1 + Math.min(comboStep, 6), 293.66);
+        const root = scaleNote(level - 1 + Math.min(comboStep, 6), kind === 'goldMerge' ? 392.0 : 293.66);
         const dur = 0.32 + level * 0.025;
         this.tone(this.sfxBus, root, t, dur, 0.11, 'sine', 0.01);
-        this.tone(this.sfxBus, root * 1.5, t + 0.015, dur * 0.78, 0.042, 'triangle', 0.012);
-        this.tone(this.sfxBus, root * 2, t + 0.025, dur * 0.82, 0.036, 'sine', 0.014);
-        if (level >= 5) {
-          this.tone(this.sfxBus, root * 3, t + 0.04, dur * 0.55, 0.02, 'sine', 0.01);
+        this.tone(this.sfxBus, root * 1.5, t + 0.015, dur * 0.78, 0.045, 'triangle', 0.012);
+        this.tone(this.sfxBus, root * 2, t + 0.025, dur * 0.82, 0.04, 'sine', 0.014);
+        if (kind === 'goldMerge') {
+          this.tone(this.sfxBus, root * 2.5, t + 0.06, dur * 0.7, 0.05, 'sine', 0.01);
+          this.tone(this.sfxBus, root * 3, t + 0.1, dur * 0.65, 0.045, 'triangle', 0.01);
         }
-        // Subtle crisp electric solder spark
         this.arcSpark(t, 0.08 + level * 0.008, 0.035 + level * 0.004, 2100 + level * 220);
         return;
       }
-
       if (kind === 'overclock') {
-        if (this.sfxVoices.size + 6 > limit) return;
-        const arp = [440, 554.37, 659.25, 880, 1108.73];
-        arp.forEach((f, i) => {
+        [440, 554.37, 659.25, 880, 1108.73].forEach((f, i) => {
           this.tone(this.sfxBus, f, t + i * 0.055, 0.35, 0.075, 'triangle', 0.008);
         });
         this.arcSpark(t, 0.16, 0.06, 3200);
         return;
       }
-
       if (kind === 'clear') {
         if (this.sfxVoices.size + 2 > limit) return;
         const freq = scaleNote(detail, 261.63);
@@ -250,40 +234,33 @@ export class SynthAudioEngine {
 
       const chordMap = {
         unlock: [523.25, 659.25, 783.99, 1046.5],
+        achievement: [659.25, 783.99, 987.77, 1318.51],
         challengeWin: [523.25, 659.25, 783.99, 1046.5, 1318.51],
         cpu: [523.25, 659.25, 783.99, 1046.5, 1567.98],
-        over: [659.25, 523.25, 392.0],
-        preview: [587.33]
+        over: [659.25, 523.25, 392.0]
       };
       const notes = chordMap[kind] || [587.33];
-      const dur = kind === 'cpu' || kind === 'challengeWin' ? 0.78 : kind === 'preview' ? 0.28 : 0.44;
-      const vol = kind === 'preview' ? 0.08 : 0.105;
+      const dur = kind === 'cpu' || kind === 'challengeWin' ? 0.78 : 0.42;
       notes.forEach((freq, i) => {
         if (this.sfxVoices.size + 3 > limit) return;
-        const start = t + i * 0.085;
-        this.tone(this.sfxBus, freq, start, dur, vol, 'sine', 0.015);
-        this.tone(this.sfxBus, freq * 1.5, start, dur * 0.72, vol * 0.28, 'sine', 0.02);
-        this.tone(this.sfxBus, freq * 2, start, dur * 0.8, vol * 0.32, 'sine', 0.018);
+        const start = t + i * 0.08;
+        this.tone(this.sfxBus, freq, start, dur, 0.10, 'sine', 0.015);
+        this.tone(this.sfxBus, freq * 1.5, start, dur * 0.72, 0.03, 'sine', 0.02);
       });
-    } catch {
-      // Audio never blocks gameplay
-    }
+    } catch { /* never block gameplay */ }
   }
 
   scheduleMusic() {
     if (!this.musicOn || !this.audio || document.hidden) return;
     const chords = [
-      [130.81, 164.81, 196],
-      [110, 130.81, 164.81],
-      [87.31, 130.81, 174.61],
-      [98, 146.83, 196]
+      [130.81, 164.81, 196], [110, 130.81, 164.81],
+      [87.31, 130.81, 174.61], [98, 146.83, 196]
     ];
     while (this.musicNext < this.audio.currentTime + 0.4) {
       const chord = chords[Math.floor(this.musicStep / 8) % chords.length];
       if (this.musicStep % 8 === 0) {
         chord.forEach(f => {
           this.tone(this.musicBus, f * 4, this.musicNext, 6.4, 0.04, 'sine', 1.3, true);
-          this.tone(this.musicBus, f * 8, this.musicNext, 5.4, 0.01, 'sine', 1.1, true);
         });
       }
       if (this.musicStep % 4 === 2) {
@@ -304,9 +281,7 @@ export class SynthAudioEngine {
   stopMusic() {
     clearInterval(this.musicTimer);
     this.musicTimer = 0;
-    this.musicVoices.forEach(osc => {
-      try { osc.stop(); } catch {}
-    });
+    this.musicVoices.forEach(osc => { try { osc.stop(); } catch {} });
     this.musicVoices.clear();
   }
 }

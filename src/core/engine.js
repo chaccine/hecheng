@@ -1,4 +1,4 @@
-// 元件合成 2.0 · 纯逻辑状态机、计分、连击、超载狂热、挑战模式与存档编解码（零 DOM 依赖）
+// 元件合成 3.0 · 纯逻辑状态机、计分、连击、超载、主动道具能量、沉金/虚焊、每日赛与存档编解码（零 DOM 依赖）
 
 import { MAX_LEVEL, isValidLevel } from './components.js';
 import {
@@ -9,12 +9,22 @@ import {
   isChallengeComplete,
   evaluateChallengeStars
 } from './challenges.js';
+import {
+  SKIN_IDS,
+  getTool,
+  getUtc8DateString,
+  createDailyRng,
+  ACHIEVEMENTS
+} from './lab.js';
 
 export const COMBO_WINDOW_MS = 1600;
 export const OVERCLOCK_DURATION_MS = 8000;
 export const OVERCLOCK_MULTIPLIER = 1.5;
+export const GOLD_MULTIPLIER = 2;
 export const DANGER_LIMIT_MS = 2000;
 export const CLEAR_MERGES_REQUIRED = 15;
+export const MAX_LAB_ENERGY = 100;
+export const INITIAL_LAB_ENERGY = 60;
 
 export function clamp(n, min, max) {
   return Math.max(min, Math.min(max, n));
@@ -30,15 +40,20 @@ export function computeBaseMergePoints(sourceLevel) {
   return 2 ** Math.max(1, Math.floor(sourceLevel));
 }
 
-export function computeMergePoints(sourceLevel, combo, overclockActive) {
+export function computeMergePoints(sourceLevel, combo, overclockActive, isGold = false) {
   const base = computeBaseMergePoints(sourceLevel);
   const comboMult = computeComboMultiplier(combo);
   const ocMult = overclockActive ? OVERCLOCK_MULTIPLIER : 1;
-  return Math.round(base * comboMult * ocMult);
+  const goldMult = isGold ? GOLD_MULTIPLIER : 1;
+  return Math.round(base * comboMult * ocMult * goldMult);
 }
 
 export function computeOverclockGain(targetLevel, combo) {
   return 10 + targetLevel * 3 + Math.min(combo, 6) * 4;
+}
+
+export function computeLabEnergyGain(targetLevel, isGold = false) {
+  return 8 + targetLevel * 2 + (isGold ? 20 : 0);
 }
 
 export function evaluateDangerProgress(maxElapsedMs, limitMs = DANGER_LIMIT_MS) {
@@ -55,7 +70,7 @@ export function evaluateDangerProgress(maxElapsedMs, limitMs = DANGER_LIMIT_MS) 
 }
 
 /**
- * 本地存档序列化与校验（100% 兼容 v1 的 hecheng-best / hecheng-tilt-best / hecheng-unlocked 等键）
+ * 本地存档序列化与校验（100% 兼容 v1/v2 键名 + v3 皮肤/成就/每日赛）
  */
 export class StorageCodec {
   constructor(backingStore = null) {
@@ -87,10 +102,12 @@ export class StorageCodec {
       const v = this.readRaw(k, 0);
       return Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
     };
+    const safeInt = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
     const safeVol = (k) => {
       const v = this.readRaw(k, 80);
       return Number.isFinite(v) ? clamp(Math.round(v), 0, 100) : 80;
     };
+
     const rawUnlocks = this.readRaw('unlocked', [1]);
     const unlocked = [1];
     if (Array.isArray(rawUnlocks)) {
@@ -108,7 +125,7 @@ export class StorageCodec {
         if (rec && typeof rec === 'object') {
           const stars = Number.isInteger(rec.stars) ? clamp(rec.stars, 0, 3) : 0;
           const bestSteps = Number.isFinite(rec.bestSteps) && rec.bestSteps > 0 ? Math.floor(rec.bestSteps) : null;
-          const bestScore = Number.isFinite(rec.bestScore) && rec.bestScore >= 0 ? Math.floor(rec.bestScore) : 0;
+          const bestScore = safeInt(rec.bestScore);
           challenges[ch.id] = { stars, bestSteps, bestScore, cleared: stars > 0 };
         }
       }
@@ -116,11 +133,42 @@ export class StorageCodec {
 
     const rawStats = this.readRaw('stats', {});
     const stats = {
-      totalMerges: Number.isFinite(rawStats?.totalMerges) && rawStats.totalMerges >= 0 ? Math.floor(rawStats.totalMerges) : 0,
-      totalGames: Number.isFinite(rawStats?.totalGames) && rawStats.totalGames >= 0 ? Math.floor(rawStats.totalGames) : 0,
-      bestCombo: Number.isFinite(rawStats?.bestCombo) && rawStats.bestCombo >= 0 ? Math.floor(rawStats.bestCombo) : 0,
-      totalOverclocks: Number.isFinite(rawStats?.totalOverclocks) && rawStats.totalOverclocks >= 0 ? Math.floor(rawStats.totalOverclocks) : 0
+      totalMerges: safeInt(rawStats?.totalMerges),
+      totalGames: safeInt(rawStats?.totalGames),
+      bestCombo: safeInt(rawStats?.bestCombo),
+      totalOverclocks: safeInt(rawStats?.totalOverclocks),
+      swapUses: safeInt(rawStats?.swapUses),
+      desolderUses: safeInt(rawStats?.desolderUses),
+      degaussUses: safeInt(rawStats?.degaussUses),
+      boostUses: safeInt(rawStats?.boostUses),
+      goldMerges: safeInt(rawStats?.goldMerges),
+      coldRepairs: safeInt(rawStats?.coldRepairs),
+      dailyRuns: safeInt(rawStats?.dailyRuns),
+      cpuCount: safeInt(rawStats?.cpuCount)
     };
+
+    const rawSkin = this.readRaw('skin', this.store ? this.store.getItem('hecheng-skin') : 'enig');
+    const skin = SKIN_IDS.includes(rawSkin) ? rawSkin : 'enig';
+
+    const validAchIds = new Set(ACHIEVEMENTS.map(a => a.id));
+    const rawAch = this.readRaw('achievements', []);
+    const achievements = Array.isArray(rawAch)
+      ? Array.from(new Set(rawAch.filter(id => typeof id === 'string' && validAchIds.has(id))))
+      : [];
+
+    const rawDaily = this.readRaw('daily', {});
+    const daily = {};
+    if (rawDaily && typeof rawDaily === 'object') {
+      for (const [dateKey, rec] of Object.entries(rawDaily)) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && rec && typeof rec === 'object') {
+          daily[dateKey] = {
+            bestScore: safeInt(rec.bestScore),
+            highest: isValidLevel(rec.highest) ? rec.highest : 1,
+            runs: safeInt(rec.runs)
+          };
+        }
+      }
+    }
 
     return {
       bests: {
@@ -133,7 +181,10 @@ export class StorageCodec {
       sfxVolume: safeVol('sfxVolume'),
       musicVolume: safeVol('musicVolume'),
       challenges,
-      stats
+      stats,
+      skin,
+      achievements,
+      daily
     };
   }
 
@@ -156,15 +207,31 @@ export class StorageCodec {
   saveStats(stats) {
     return this.writeRaw('stats', stats);
   }
+
+  saveSkin(skinId) {
+    return this.writeRaw('skin', SKIN_IDS.includes(skinId) ? skinId : 'enig');
+  }
+
+  saveAchievements(ids) {
+    return this.writeRaw('achievements', Array.from(new Set(ids)));
+  }
+
+  saveDaily(dailyRecords) {
+    return this.writeRaw('daily', dailyRecords);
+  }
 }
 
 /**
- * 单局核心游戏规则状态机（无尽经典 / 摇摆体感 / 电路任务挑战）
+ * 单局核心游戏规则状态机（经典无尽 / 电路挑战 / 每日种子实验赛 / 摇摆体感）
  */
 export class GameSession {
   constructor(options = {}) {
-    this.mode = options.mode || 'normal'; // 'normal' | 'tilt' | 'challenge'
+    this.mode = options.mode || 'normal'; // 'normal' | 'tilt' | 'challenge' | 'daily'
     this.challenge = this.mode === 'challenge' ? getChallengeById(options.challengeId) : null;
+    this.dailyDate = this.mode === 'daily' ? (options.dailyDate || getUtc8DateString()) : null;
+    this.dailyRng = this.mode === 'daily' ? createDailyRng(this.dailyDate) : null;
+    this.rng = this.dailyRng ? this.dailyRng.next : (options.rng || Math.random);
+
     this.score = 0;
     this.highest = 1;
     this.merges = 0;
@@ -172,15 +239,38 @@ export class GameSession {
     this.combo = 0;
     this.maxCombo = 0;
     this.comboUntil = 0;
-    this.overclockCharge = 0; // 0..100
+    this.overclockCharge = 0;
     this.overclockActive = false;
     this.overclockRemainingMs = 0;
     this.overclockCount = 0;
+    this.labEnergy = INITIAL_LAB_ENERGY;
+    this.activeTool = null; // null | 'desolder' | 'boost'
+    this.goldMerges = 0;
+    this.coldRepairs = 0;
     this.clearProgress = CLEAR_MERGES_REQUIRED;
     this.over = false;
     this.outcome = null; // null | 'overflow' | 'challenge-win' | 'challenge-out-of-steps'
     this.starsEarned = 0;
     this.challengeProgress = this.challenge ? createChallengeProgress(this.challenge) : {};
+  }
+
+  nextRand() {
+    return this.rng();
+  }
+
+  canUseTool(toolId) {
+    if (this.over) return false;
+    const tool = getTool(toolId);
+    if (!tool) return false;
+    return this.labEnergy >= tool.cost;
+  }
+
+  consumeTool(toolId) {
+    if (!this.canUseTool(toolId)) return false;
+    const tool = getTool(toolId);
+    this.labEnergy = clamp(this.labEnergy - tool.cost, 0, MAX_LAB_ENERGY);
+    if (this.activeTool === toolId) this.activeTool = null;
+    return true;
   }
 
   recordDrop() {
@@ -219,13 +309,18 @@ export class GameSession {
     return { overclockEnded, comboEnded };
   }
 
-  recordMerge(sourceLevel, nowMs) {
+  recordMerge(sourceLevel, nowMs, options = {}) {
     if (this.over || !isValidLevel(sourceLevel)) {
       return null;
     }
+    const isGold = Boolean(options.isGold);
     const targetLevel = sourceLevel < MAX_LEVEL ? sourceLevel + 1 : MAX_LEVEL;
     this.merges += 1;
+    if (isGold) this.goldMerges += 1;
     this.clearProgress = Math.min(CLEAR_MERGES_REQUIRED, this.clearProgress + 1);
+
+    const energyGain = computeLabEnergyGain(targetLevel, isGold);
+    this.labEnergy = clamp(this.labEnergy + energyGain, 0, MAX_LAB_ENERGY);
 
     if (nowMs <= this.comboUntil && this.combo > 0) {
       this.combo += 1;
@@ -245,12 +340,11 @@ export class GameSession {
         overclockTriggered = true;
       }
     } else {
-      // Extend overclock slightly on rapid merges during overclock!
       this.overclockRemainingMs = Math.min(OVERCLOCK_DURATION_MS, this.overclockRemainingMs + 450);
       this.overclockCharge = (this.overclockRemainingMs / OVERCLOCK_DURATION_MS) * 100;
     }
 
-    const points = computeMergePoints(sourceLevel, this.combo, this.overclockActive);
+    const points = computeMergePoints(sourceLevel, this.combo, this.overclockActive, isGold);
     this.score += points;
     if (targetLevel > this.highest) this.highest = targetLevel;
 
@@ -269,6 +363,8 @@ export class GameSession {
       sourceLevel,
       targetLevel,
       points,
+      isGold,
+      energyGain,
       combo: this.combo,
       multiplier: computeComboMultiplier(this.combo),
       overclockActive: this.overclockActive,
@@ -276,6 +372,16 @@ export class GameSession {
       challengeWon,
       starsEarned: this.starsEarned
     };
+  }
+
+  recordColdSolderRepair() {
+    if (this.over) return null;
+    this.coldRepairs += 1;
+    const bonusPoints = 30;
+    const bonusEnergy = 10;
+    this.score += bonusPoints;
+    this.labEnergy = clamp(this.labEnergy + bonusEnergy, 0, MAX_LAB_ENERGY);
+    return { bonusPoints, bonusEnergy };
   }
 
   checkChallengeStepsExhausted() {
@@ -294,6 +400,7 @@ export class GameSession {
     this.over = true;
     this.outcome = 'overflow';
     this.starsEarned = 0;
+    this.activeTool = null;
     return true;
   }
 

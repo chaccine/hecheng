@@ -1,4 +1,4 @@
-// 元件合成 2.0 · 主入口（Matter.js 物理引擎 + PCB 脉冲背景 + 电弧粒子 + 电子工作台交互）
+// 元件合成 3.0 · 终极实验室版主入口（物理引擎 + 4 大主动道具 + 沉金/虚焊变异 + 每日种子 + 12 成就 + 3 套 PCB 皮肤 + PNG 战绩导出）
 
 import {
   MAX_LEVEL,
@@ -10,10 +10,21 @@ import {
 
 import {
   CHALLENGES,
-  getChallengeById,
   getTotalStars,
   getMaxTotalStars
 } from './core/challenges.js';
+
+import {
+  getSkin,
+  LAB_TOOLS,
+  TOOL_ORDER,
+  getUtc8DateString,
+  rollSpawnVariant,
+  canComponentsMerge,
+  isWithinReflowRadius,
+  ACHIEVEMENTS,
+  evaluateAchievements
+} from './core/lab.js';
 
 import {
   DANGER_LIMIT_MS,
@@ -25,6 +36,7 @@ import {
 } from './core/engine.js';
 
 import { SynthAudioEngine } from './core/audio.js';
+import { generateReportCardDataUrl } from './ui/report-card.js';
 
 (() => {
   'use strict';
@@ -32,7 +44,6 @@ import { SynthAudioEngine } from './core/audio.js';
   const { Engine, World, Bodies, Body, Events, Composite, Sleeping } = window.Matter;
   const $ = id => document.getElementById(id);
 
-  // Core DOM refs
   const app = $('app');
   const board = $('board');
   const canvas = $('canvas');
@@ -51,7 +62,7 @@ import { SynthAudioEngine } from './core/audio.js';
   const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
   let reducedMotion = motionPreference.matches;
 
-  // Persistent storage (backward compatible with v1 keys)
+  // Persistent storage
   const storage = new StorageCodec(typeof localStorage !== 'undefined' ? localStorage : null);
   const persisted = storage.loadState();
 
@@ -59,8 +70,10 @@ import { SynthAudioEngine } from './core/audio.js';
   const unlocked = new Set(persisted.unlocked);
   const challengeRecords = { ...persisted.challenges };
   const lifetimeStats = { ...persisted.stats };
+  const dailyRecords = { ...persisted.daily };
+  let unlockedAchievements = [...persisted.achievements];
+  let currentSkinId = persisted.skin || 'enig';
 
-  // Audio engine
   const audio = new SynthAudioEngine({
     muted: persisted.muted,
     musicOn: persisted.musicOn,
@@ -75,7 +88,6 @@ import { SynthAudioEngine } from './core/audio.js';
     } catch { /* optional */ }
   }
 
-  // Unlock audio on first gesture
   const unlockAudioGesture = () => audio.unlock();
   for (const type of ['pointerdown', 'keydown', 'click']) {
     document.addEventListener(type, unlockAudioGesture, { capture: true, passive: true });
@@ -126,10 +138,12 @@ import { SynthAudioEngine } from './core/audio.js';
     }
   }
 
-  function makeComponentEl(level) {
+  function makeComponentEl(level, variant = 'normal') {
     const comp = getComponent(level);
     const wrap = document.createElement('div');
     wrap.className = 'component';
+    if (variant === 'gold') wrap.style.boxShadow = '0 0 12px #f5cd8caa, inset 0 0 0 2px #f5cd8c';
+    else if (variant === 'cold') wrap.style.boxShadow = '0 0 10px #ff7b54aa, inset 0 0 0 2px #ff7b54';
     const img = document.createElement('img');
     img.src = spriteUrls[comp.level - 1];
     img.alt = comp.name;
@@ -137,11 +151,35 @@ import { SynthAudioEngine } from './core/audio.js';
     return wrap;
   }
 
-  function drawDisc(c, level, x, y, diameter, angle = 0, alpha = 1, stretch = 0, stretchAngle = 0) {
+  function drawDisc(c, level, x, y, diameter, angle = 0, alpha = 1, stretch = 0, stretchAngle = 0, variant = 'normal') {
     const sprite = spriteCanvases[level - 1];
+    const r = diameter / 2;
     c.save();
     c.globalAlpha = alpha;
     c.translate(x, y);
+
+    if (variant === 'gold') {
+      c.save();
+      c.strokeStyle = '#ffd97d';
+      c.shadowColor = '#f5cd8c';
+      c.shadowBlur = 12;
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.arc(0, 0, r + 2.5, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    } else if (variant === 'cold') {
+      const pulse = 0.55 + 0.45 * Math.sin(feedbackTime * 0.009);
+      c.save();
+      c.strokeStyle = `rgba(255, 118, 84, ${pulse.toFixed(2)})`;
+      c.setLineDash([4, 3]);
+      c.lineWidth = 2.4;
+      c.beginPath();
+      c.arc(0, 0, r + 2.5, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
     if (stretch) {
       c.rotate(stretchAngle);
       c.scale(1 + stretch, 1 - stretch * 0.85);
@@ -149,11 +187,28 @@ import { SynthAudioEngine } from './core/audio.js';
     }
     c.rotate(angle);
     if (sprite && sprite.width) {
-      c.drawImage(sprite, -diameter / 2, -diameter / 2, diameter, diameter);
+      c.drawImage(sprite, -r, -r, diameter, diameter);
     } else if (images[level - 1].complete) {
-      c.drawImage(images[level - 1], -diameter / 2, -diameter / 2, diameter, diameter);
+      c.drawImage(images[level - 1], -r, -r, diameter, diameter);
     }
     c.restore();
+
+    // Variant crisp badge (unrotated)
+    if (variant === 'gold' || variant === 'cold') {
+      c.save();
+      c.font = `700 ${Math.max(8, Math.round(9 * scale))}px "Geist Mono", sans-serif`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const bx = x + r * 0.58;
+      const by = y - r * 0.58;
+      c.fillStyle = variant === 'gold' ? '#f5cd8c' : '#ff6b54';
+      c.beginPath();
+      c.arc(bx, by, Math.max(8, 9 * scale), 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = variant === 'gold' ? '#1c150c' : '#fff';
+      c.fillText(variant === 'gold' ? 'Au' : '虚', bx, by + 0.5);
+      c.restore();
+    }
   }
 
   // ====== Physics & Session State ======
@@ -162,7 +217,7 @@ import { SynthAudioEngine } from './core/audio.js';
 
   let width = 360, height = 520, scale = 1, dpr = 1, dangerY = 72;
   let walls = [];
-  let screen = 'title'; // 'title' | 'game' | 'dex' | 'challenges' | 'over'
+  let screen = 'title'; // 'title' | 'game' | 'dex' | 'challenges' | 'achievements' | 'over'
   let subReturn = 'title';
   let subReturnFocus = null;
   let settingsOpen = false;
@@ -173,7 +228,10 @@ import { SynthAudioEngine } from './core/audio.js';
   let session = new GameSession({ mode: 'normal' });
   let roundBest = bests.normal;
 
-  let held = 1, next = 1, aim = 180, heldX = 180, readyAt = 0, pointer = null;
+  let held = 1, heldVariant = 'normal';
+  let next = 1, nextVariant = 'normal';
+  let aim = 180, heldX = 180, readyAt = 0, pointer = null;
+
   let mergePairs = [];
   let effects = [];
   let sparks = [];
@@ -203,12 +261,7 @@ import { SynthAudioEngine } from './core/audio.js';
         canPlay: playing,
         wake: () => pieces().forEach(b => { if (b.isSleeping) Sleeping.set(b, false); })
       })
-    : {
-        reset() {},
-        update() {}, suspend() {},
-        state() { return { active: false, angle: 0 }; },
-        active() { return false; }
-      };
+    : { reset() {}, update() {}, suspend() {}, state() { return { enabled: false, angle: 0 }; } };
 
   motionPreference.addEventListener?.('change', e => {
     reducedMotion = e.matches;
@@ -221,6 +274,58 @@ import { SynthAudioEngine } from './core/audio.js';
     const r = radiusOf(held);
     aim = clamp(aim, r + 2, Math.max(r + 2, width - r - 2));
     heldX = clamp(heldX, r + 2, Math.max(r + 2, width - r - 2));
+  }
+
+  // ====== PCB Skin System ======
+  function applySkin(skinId) {
+    const skin = getSkin(skinId);
+    currentSkinId = skin.id;
+    document.body.dataset.skin = skin.id;
+    storage.saveSkin(skin.id);
+    document.querySelectorAll('[data-skin-pick]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.skinPick === skin.id);
+    });
+    needsRender = true;
+  }
+
+  document.querySelectorAll('[data-skin-pick]').forEach(btn => {
+    btn.addEventListener('click', () => applySkin(btn.dataset.skinPick));
+  });
+
+  // ====== Achievements System ======
+  function buildAchievementMetrics() {
+    const clearedChallenges = Object.values(challengeRecords).filter(r => r && r.cleared).length;
+    const threeStarChallenges = Object.values(challengeRecords).filter(r => r && r.stars >= 3).length;
+    return {
+      totalMerges: lifetimeStats.totalMerges,
+      bestCombo: lifetimeStats.bestCombo,
+      totalOverclocks: lifetimeStats.totalOverclocks,
+      unlockedLevels: Array.from(unlocked),
+      cpuCount: lifetimeStats.cpuCount,
+      goldMerges: lifetimeStats.goldMerges,
+      coldRepairs: lifetimeStats.coldRepairs,
+      desolderUses: lifetimeStats.desolderUses,
+      swapUses: lifetimeStats.swapUses,
+      degaussUses: lifetimeStats.degaussUses,
+      boostUses: lifetimeStats.boostUses,
+      clearedChallenges,
+      threeStarChallenges,
+      dailyRuns: lifetimeStats.dailyRuns
+    };
+  }
+
+  function checkAchievements() {
+    const res = evaluateAchievements(buildAchievementMetrics(), unlockedAchievements);
+    if (res.newlyUnlocked.length) {
+      unlockedAchievements = res.allUnlocked;
+      storage.saveAchievements(unlockedAchievements);
+      for (const ach of res.newlyUnlocked) {
+        toastQueue.push({ type: 'achievement', ach });
+      }
+      showNextToast();
+      audio.play('achievement', 8);
+      syncTitleStats();
+    }
   }
 
   // ====== PCB Background Trace Network ======
@@ -242,23 +347,24 @@ import { SynthAudioEngine } from './core/audio.js';
     }
   }
 
-  function emitPcbPulse(color = '#e5b878') {
+  function emitPcbPulse(color) {
     if (reducedMotion || !pcbTraces.length) return;
+    const skin = getSkin(currentSkinId);
     const idx = Math.floor(Math.random() * pcbTraces.length);
-    pcbPulses.push({ trace: pcbTraces[idx], t: 0, speed: 0.9 + Math.random() * 0.7, color });
-    if (pcbPulses.length > 16) pcbPulses.shift();
+    pcbPulses.push({ trace: pcbTraces[idx], t: 0, speed: 0.9 + Math.random() * 0.7, color: color || skin.pulseColor });
+    if (pcbPulses.length > 18) pcbPulses.shift();
   }
 
   function renderPcbBg(dt) {
     const w = pcbCanvas.width / dpr;
     const h = pcbCanvas.height / dpr;
+    const skin = getSkin(currentSkinId);
     pcbCtx.save();
     pcbCtx.scale(dpr, dpr);
     pcbCtx.clearRect(0, 0, w, h);
 
-    const oc = session.overclockActive;
     pcbCtx.lineWidth = 1.1;
-    pcbCtx.strokeStyle = oc ? 'rgba(88, 196, 220, 0.16)' : 'rgba(229, 184, 120, 0.08)';
+    pcbCtx.strokeStyle = session.overclockActive ? skin.overclockTraceColor : skin.traceColor;
     for (const tr of pcbTraces) {
       pcbCtx.beginPath();
       tr.pts.forEach(([x, y], idx) => idx === 0 ? pcbCtx.moveTo(x, y) : pcbCtx.lineTo(x, y));
@@ -269,7 +375,6 @@ import { SynthAudioEngine } from './core/audio.js';
       pcbCtx.stroke();
     }
 
-    // Active signal pulses along traces
     for (let i = pcbPulses.length - 1; i >= 0; i--) {
       const p = pcbPulses[i];
       p.t += dt * p.speed;
@@ -291,7 +396,6 @@ import { SynthAudioEngine } from './core/audio.js';
     pcbCtx.restore();
   }
 
-  // Dust motes
   const dustMotes = Array.from({ length: 10 }, (_, i) => ({
     x: ((i * 137 + 55) % 389) / 390,
     y: ((i * 223 + 57) % 841) / 844,
@@ -305,7 +409,8 @@ import { SynthAudioEngine } from './core/audio.js';
     dustCtx.save();
     dustCtx.scale(dpr, dpr);
     dustCtx.clearRect(0, 0, w, h);
-    dustCtx.fillStyle = session.overclockActive ? 'rgba(130, 224, 245, 0.22)' : 'rgba(255, 224, 178, 0.18)';
+    const skin = getSkin(currentSkinId);
+    dustCtx.fillStyle = session.overclockActive ? skin.cyan + '38' : skin.accent + '2e';
     for (const m of dustMotes) {
       const x = ((m.x * w + Math.sin(time * 0.0004 * m.s + m.y * 9) * 14) + w) % w;
       const y = ((m.y * h - (time * 0.007 * m.s) % h) + h) % h;
@@ -322,11 +427,8 @@ import { SynthAudioEngine } from './core/audio.js';
     bgCtx.save();
     bgCtx.scale(dpr, dpr);
     bgCtx.clearRect(0, 0, w, h);
-    bgCtx.globalAlpha = 0.08;
     const spots = [[10, w * 0.86, h * 0.12, 130], [8, w * 0.14, h * 0.84, 110], [3, w * 0.84, h * 0.76, 86]];
-    for (const [lv, x, y, d] of spots) {
-      drawDisc(bgCtx, lv, x, y, d * scale, lv * 0.4, 0.09);
-    }
+    for (const [lv, x, y, d] of spots) drawDisc(bgCtx, lv, x, y, d * scale, lv * 0.4, 0.08);
     bgCtx.restore();
   }
 
@@ -375,9 +477,10 @@ import { SynthAudioEngine } from './core/audio.js';
         const ry = height / prevH;
         for (const body of pieces()) {
           const r = radiusOf(body.plugin.level);
-          const nx = clamp(body.position.x * rx, r + 2, width - r - 2);
-          const ny = clamp(body.position.y * ry, r + 2, height - r - 2);
-          Body.setPosition(body, { x: nx, y: ny });
+          Body.setPosition(body, {
+            x: clamp(body.position.x * rx, r + 2, width - r - 2),
+            y: clamp(body.position.y * ry, r + 2, height - r - 2)
+          });
         }
         aim *= rx;
         heldX *= rx;
@@ -398,7 +501,6 @@ import { SynthAudioEngine } from './core/audio.js';
     muteBtn.classList.toggle('muted', audio.muted);
     muteBtn.setAttribute('aria-pressed', String(audio.muted));
     muteBtn.setAttribute('aria-label', audio.muted ? '开启音效' : '关闭音效');
-    muteBtn.title = audio.muted ? '开启音效' : '关闭音效';
 
     const wbMute = $('wb-mute');
     if (wbMute) {
@@ -422,11 +524,44 @@ import { SynthAudioEngine } from './core/audio.js';
   function syncTitleStats() {
     const totalStars = getTotalStars(challengeRecords);
     const maxStars = getMaxTotalStars();
+    const today = getUtc8DateString();
+    const todayRec = dailyRecords[today] || { bestScore: 0, highest: 1, runs: 0 };
+
     $('title-count').textContent = `${unlocked.size}/${MAX_LEVEL}`;
+    $('title-ach-count').textContent = `${unlockedAchievements.length}/${ACHIEVEMENTS.length}`;
+    $('wb-ach-count').textContent = `${unlockedAchievements.length}/${ACHIEVEMENTS.length}`;
     $('title-best').textContent = format(bests.normal);
     $('title-tilt-best').textContent = format(bests.tilt);
+    $('title-daily-best').textContent = format(todayRec.bestScore);
     $('title-stars').textContent = `★ ${totalStars}/${maxStars}`;
-    $('title-best-stars').textContent = `${totalStars}/${maxStars}`;
+    $('title-daily-date').textContent = today.slice(5);
+  }
+
+  function syncToolDockUI() {
+    $('lab-energy').textContent = String(Math.floor(session.labEnergy));
+    const hasBodies = pieces().length > 0;
+    for (const id of TOOL_ORDER) {
+      const btn = $('tool-' + id);
+      if (!btn) continue;
+      const tool = LAB_TOOLS[id];
+      const armed = session.activeTool === id;
+      const needsBody = id === 'desolder' || id === 'degauss' || id === 'boost';
+      btn.disabled = session.over || clearing || (!armed && (!session.canUseTool(id) || (needsBody && !hasBodies)));
+      btn.classList.toggle('armed', armed);
+    }
+
+    const banner = $('tool-banner');
+    if (session.activeTool) {
+      const tool = LAB_TOOLS[session.activeTool];
+      $('tool-banner-text').textContent = session.activeTool === 'desolder'
+        ? '🎯 吸锡枪就绪：点击棋盘元件将其拆除'
+        : '⚡ 超频脉冲就绪：点击 Lv.1–7 元件强行 +1 级';
+      banner.hidden = false;
+      board.classList.add('targeting');
+    } else {
+      banner.hidden = true;
+      board.classList.remove('targeting');
+    }
   }
 
   function renderDesktopInspector(level) {
@@ -435,12 +570,10 @@ import { SynthAudioEngine } from './core/audio.js';
     const known = unlocked.has(comp.level);
     const body = $('wb-inspector-body');
     if (!body) return;
-
     if (!known) {
       body.innerHTML = `<p class="wb-insp-note">该元件（Lv.${comp.level}）尚未解锁，在棋盘中合成后即可查看完整参数与电路符号。</p>`;
       return;
     }
-
     body.innerHTML = `
       <div class="wb-insp-top">
         <div>
@@ -489,20 +622,21 @@ import { SynthAudioEngine } from './core/audio.js';
   }
 
   function syncWorkbenchLeft() {
-    const modes = ['normal', 'challenge', 'tilt'];
-    modes.forEach(m => {
+    for (const m of ['normal', 'challenge', 'daily', 'tilt']) {
       const tab = $('wb-mode-' + m);
       if (tab) {
         const active = session.mode === m;
         tab.classList.toggle('active', active);
         tab.setAttribute('aria-selected', String(active));
       }
-    });
+    }
 
     const isCh = session.mode === 'challenge' && session.challenge;
+    const isDaily = session.mode === 'daily' && session.dailyRng;
     $('wb-telemetry-card').hidden = Boolean(isCh);
     $('wb-challenge-card').hidden = !isCh;
     $('challenge-strip').hidden = !isCh;
+    $('daily-strip').hidden = !isDaily;
 
     if (isCh) {
       const ch = session.challenge;
@@ -529,8 +663,25 @@ import { SynthAudioEngine } from './core/audio.js';
       $('wb-highest').textContent = getComponent(session.highest).name;
       $('wb-merges').textContent = format(session.merges);
       $('wb-combo').textContent = `×${session.maxCombo}`;
-      $('wb-oc-count').textContent = format(session.overclockCount);
-      $('wb-best-display').textContent = format(session.mode === 'tilt' ? bests.tilt : bests.normal);
+      $('wb-specials').textContent = `${session.goldMerges} / ${session.coldRepairs}`;
+
+      if (isDaily) {
+        const todayRec = dailyRecords[session.dailyDate] || { bestScore: 0 };
+        $('wb-tele-title').textContent = '每日实验赛';
+        $('wb-daily-chip').hidden = false;
+        $('wb-daily-chip').textContent = session.dailyRng.seedCode;
+        $('wb-best-label').textContent = `${session.dailyDate} 最佳`;
+        $('wb-best-display').textContent = format(Math.max(todayRec.bestScore, session.score));
+
+        $('daily-strip-date').textContent = session.dailyDate;
+        $('daily-strip-seed').textContent = session.dailyRng.seedCode;
+        $('daily-strip-best').textContent = format(Math.max(todayRec.bestScore, session.score));
+      } else {
+        $('wb-tele-title').textContent = '本局遥测';
+        $('wb-daily-chip').hidden = true;
+        $('wb-best-label').textContent = session.mode === 'tilt' ? '摇摆最高' : '历史最高';
+        $('wb-best-display').textContent = format(session.mode === 'tilt' ? bests.tilt : bests.normal);
+      }
     }
   }
 
@@ -540,6 +691,11 @@ import { SynthAudioEngine } from './core/audio.js';
       $('score-caption').textContent = '实验得分';
       $('best-caption').textContent = '目标步数';
       $('best').textContent = `${session.stepsUsed}/${session.challenge.maxSteps}`;
+    } else if (session.mode === 'daily') {
+      const todayRec = dailyRecords[session.dailyDate] || { bestScore: 0 };
+      $('score-caption').textContent = '每日得分';
+      $('best-caption').textContent = '今日最佳';
+      $('best').textContent = format(Math.max(todayRec.bestScore, session.score));
     } else {
       const modeBest = session.mode === 'tilt' ? bests.tilt : bests.normal;
       $('score-caption').textContent = session.mode === 'tilt' ? '摇摆分数' : '分数';
@@ -547,6 +703,7 @@ import { SynthAudioEngine } from './core/audio.js';
       $('best').textContent = format(modeBest);
     }
     syncWorkbenchLeft();
+    syncToolDockUI();
   }
 
   function updateOverclockUI() {
@@ -572,7 +729,9 @@ import { SynthAudioEngine } from './core/audio.js';
     const highestComp = getComponent(session.highest);
     $('hint').textContent = session.mode === 'challenge' && session.challenge
       ? `${session.challenge.code} · ${session.challenge.title}`
-      : `当前最高：${highestComp.name}（Lv.${session.highest}）· 图鉴 ${unlocked.size}/${MAX_LEVEL}`;
+      : session.mode === 'daily'
+        ? `每日种子 ${session.dailyDate} · 最高 ${highestComp.name}`
+        : `当前最高：${highestComp.name}（Lv.${session.highest}）· 图鉴 ${unlocked.size}/${MAX_LEVEL}`;
     renderDesktopChain();
   }
 
@@ -587,7 +746,7 @@ import { SynthAudioEngine } from './core/audio.js';
   }
 
   function updateNextPreview() {
-    $('next-piece').replaceChildren(makeComponentEl(next));
+    $('next-piece').replaceChildren(makeComponentEl(next, nextVariant));
   }
 
   function syncScreens() {
@@ -595,37 +754,53 @@ import { SynthAudioEngine } from './core/audio.js';
     $('game-screen').hidden = !(screen === 'game' || screen === 'over');
     $('dex-screen').hidden = screen !== 'dex';
     $('challenge-screen').hidden = screen !== 'challenges';
+    $('achievements-screen').hidden = screen !== 'achievements';
     $('over-screen').hidden = screen !== 'over';
     $('settings-screen').hidden = !settingsOpen;
     $('confirm-restart-screen').hidden = !confirmRestartOpen;
     $('tilt-controls').hidden = session.mode !== 'tilt';
     syncTitleStats();
     syncWorkbenchLeft();
+    syncToolDockUI();
     renderDesktopChain();
-    if (screen === 'game') {
-      requestAnimationFrame(() => resize());
-    }
+    if (screen === 'game') requestAnimationFrame(() => resize());
     needsRender = true;
   }
 
-  // ====== Unlock Toast ======
+  // ====== Toasts (Unlock & Achievement) ======
   function showNextToast() {
     if (toastShowing || !toastQueue.length) return;
-    const lv = toastQueue.shift();
-    const comp = getComponent(lv);
+    const item = toastQueue.shift();
     toastShowing = true;
     toastElapsed = 0;
     const toast = $('unlock-toast');
-    const disc = makeComponentEl(lv);
-    disc.classList.add('toast-disc');
-    const body = document.createElement('div');
-    body.className = 'toast-body';
-    body.innerHTML = `
-      <div class="toast-kicker">解锁新元件 · LV.${String(lv).padStart(2, '0')}</div>
-      <div class="toast-title">${comp.name} <span class="dex-role-tag">${comp.role}</span></div>
-      <div class="toast-meta">${comp.package} · ${comp.formula}</div>
-    `;
-    toast.replaceChildren(disc, body);
+
+    if (item.type === 'achievement') {
+      const iconWrap = document.createElement('div');
+      iconWrap.className = 'toast-disc component';
+      iconWrap.style.fontSize = '22px';
+      iconWrap.textContent = item.ach.icon;
+      const body = document.createElement('div');
+      body.className = 'toast-body';
+      body.innerHTML = `
+        <div class="toast-kicker cyan">解锁工程成就徽章</div>
+        <div class="toast-title">${item.ach.title}</div>
+        <div class="toast-meta">${item.ach.desc}</div>
+      `;
+      toast.replaceChildren(iconWrap, body);
+    } else {
+      const comp = getComponent(item.level);
+      const disc = makeComponentEl(item.level);
+      disc.classList.add('toast-disc');
+      const body = document.createElement('div');
+      body.className = 'toast-body';
+      body.innerHTML = `
+        <div class="toast-kicker">解锁新元件 · LV.${String(item.level).padStart(2, '0')}</div>
+        <div class="toast-title">${comp.name} <span class="dex-role-tag">${comp.role}</span></div>
+        <div class="toast-meta">${comp.package} · ${comp.formula}</div>
+      `;
+      toast.replaceChildren(disc, body);
+    }
     toast.hidden = false;
   }
 
@@ -647,14 +822,15 @@ import { SynthAudioEngine } from './core/audio.js';
     if (unlocked.has(level)) return;
     unlocked.add(level);
     storage.saveUnlocked(unlocked);
-    toastQueue.push(level);
+    toastQueue.push({ type: 'component', level });
     showNextToast();
     audio.play('unlock', level);
     renderDesktopInspector(level);
     updateProgressUI();
+    checkAchievements();
   }
 
-  // ====== Dex & Challenges Drawers ======
+  // ====== Drawers: Dex, Challenges, Achievements ======
   let dexSelectedLevel = 1;
 
   function renderDexDetail(level) {
@@ -662,16 +838,13 @@ import { SynthAudioEngine } from './core/audio.js';
     const comp = getComponent(level);
     const known = unlocked.has(level);
     const detail = $('dex-detail');
-
     if (!known) {
       detail.innerHTML = `<p class="dex-detail-desc">Lv.${String(level).padStart(2, '0')} 尚未解锁，在棋盘中不断合成更高级电子元件即可收录其电路符号与工程参数。</p>`;
       return;
     }
-
-    const discHtml = `<div class="component dex-detail-disc"><img src="${spriteUrls[level - 1]}" alt="${comp.name}"></div>`;
     detail.innerHTML = `
       <div class="dex-detail-top">
-        ${discHtml}
+        <div class="component dex-detail-disc"><img src="${spriteUrls[level - 1]}" alt="${comp.name}"></div>
         <div class="dex-detail-head">
           <h2>${comp.name} <span class="dex-role-tag">${comp.role}</span></h2>
           <div class="dex-en">${comp.enName}</div>
@@ -691,19 +864,12 @@ import { SynthAudioEngine } from './core/audio.js';
   }
 
   function openDex() {
-    if (screen !== 'dex') {
-      subReturn = screen;
-      subReturnFocus = document.activeElement;
-    }
+    if (screen !== 'dex') { subReturn = screen; subReturnFocus = document.activeElement; }
     screen = 'dex';
     $('dex-count').textContent = `${unlocked.size}/${MAX_LEVEL}`;
     $('dex-progress-fill').style.width = `${(unlocked.size / MAX_LEVEL) * 100}%`;
-
-    if (!unlocked.has(dexSelectedLevel)) {
-      dexSelectedLevel = Math.max(...unlocked);
-    }
+    if (!unlocked.has(dexSelectedLevel)) dexSelectedLevel = Math.max(...unlocked);
     renderDexDetail(dexSelectedLevel);
-
     const grid = $('dex-grid');
     grid.replaceChildren(...COMPONENTS.map(comp => {
       const known = unlocked.has(comp.level);
@@ -719,9 +885,7 @@ import { SynthAudioEngine } from './core/audio.js';
       if (known) {
         cell.addEventListener('click', () => {
           renderDexDetail(comp.level);
-          grid.querySelectorAll('.dex-cell').forEach((el, idx) => {
-            el.classList.toggle('selected', idx + 1 === comp.level);
-          });
+          grid.querySelectorAll('.dex-cell').forEach((el, idx) => el.classList.toggle('selected', idx + 1 === comp.level));
         });
       }
       return cell;
@@ -730,31 +894,16 @@ import { SynthAudioEngine } from './core/audio.js';
     $('back').focus({ preventScroll: true });
   }
 
-  function closeDex() {
-    if (screen !== 'dex') return;
-    screen = subReturn;
-    syncScreens();
-    (subReturnFocus?.isConnected ? subReturnFocus : $('start')).focus({ preventScroll: true });
-  }
-
   function openChallenges() {
-    if (screen !== 'challenges') {
-      subReturn = screen;
-      subReturnFocus = document.activeElement;
-    }
+    if (screen !== 'challenges') { subReturn = screen; subReturnFocus = document.activeElement; }
     screen = 'challenges';
-    const totalStars = getTotalStars(challengeRecords);
-    $('challenge-total-stars').textContent = `★ ${totalStars}/${getMaxTotalStars()}`;
-
+    $('challenge-total-stars').textContent = `★ ${getTotalStars(challengeRecords)}/${getMaxTotalStars()}`;
     const list = $('challenge-list');
     list.replaceChildren(...CHALLENGES.map(ch => {
       const rec = challengeRecords[ch.id] || { stars: 0, bestSteps: null, cleared: false };
       const card = document.createElement('article');
       card.className = 'ch-card' + (rec.cleared ? ' cleared' : '');
-      const targetsHtml = ch.targets.map(t => {
-        const c = getComponent(t.level);
-        return `<span class="target-pill">${c.name} ×${t.count}</span>`;
-      }).join('');
+      const targetsHtml = ch.targets.map(t => `<span class="target-pill">${getComponent(t.level).name} ×${t.count}</span>`).join('');
       const bestText = rec.bestSteps ? `最佳 ${rec.bestSteps} 步` : `限 ${ch.maxSteps} 步`;
       card.innerHTML = `
         <div class="ch-card-top">
@@ -768,24 +917,220 @@ import { SynthAudioEngine } from './core/audio.js';
           <button class="button challenge-cta ch-play-btn" data-ch="${ch.id}">${rec.cleared ? '再次挑战' : '开始实验'} · ${bestText}</button>
         </div>
       `;
-      card.querySelector('.ch-play-btn').addEventListener('click', () => {
-        startChallenge(ch.id);
-      });
+      card.querySelector('.ch-play-btn').addEventListener('click', () => startChallenge(ch.id));
       return card;
     }));
     syncScreens();
     $('challenge-back').focus({ preventScroll: true });
   }
 
-  function closeChallenges() {
-    if (screen !== 'challenges') return;
+  function openAchievements() {
+    if (screen !== 'achievements') { subReturn = screen; subReturnFocus = document.activeElement; }
+    screen = 'achievements';
+    const set = new Set(unlockedAchievements);
+    $('ach-count').textContent = `${set.size}/${ACHIEVEMENTS.length}`;
+    $('ach-grid').replaceChildren(...ACHIEVEMENTS.map(ach => {
+      const done = set.has(ach.id);
+      const card = document.createElement('article');
+      card.className = 'ach-card' + (done ? ' unlocked' : '');
+      card.innerHTML = `
+        <div class="ach-head">
+          <span class="ach-icon">${done ? ach.icon : '🔒'}</span>
+          <h2>${ach.title}</h2>
+        </div>
+        <p>${ach.desc}</p>
+      `;
+      return card;
+    }));
+    syncScreens();
+    $('ach-back').focus({ preventScroll: true });
+  }
+
+  function closeSubScreen() {
+    if (screen !== 'dex' && screen !== 'challenges' && screen !== 'achievements') return;
     screen = subReturn;
     syncScreens();
     (subReturnFocus?.isConnected ? subReturnFocus : $('start')).focus({ preventScroll: true });
   }
 
+  // ====== PNG Report Card Export ======
+  function buildReportCardDataUrl() {
+    const highLevel = Math.max(session.highest, ...unlocked);
+    return generateReportCardDataUrl({
+      skinId: currentSkinId,
+      mode: session.mode,
+      dailyDate: session.dailyDate,
+      seedCode: session.dailyRng ? session.dailyRng.seedCode : null,
+      score: Math.max(session.score, session.mode === 'normal' ? bests.normal : 0),
+      highest: session.score > 0 ? session.highest : highLevel,
+      highestSprite: spriteCanvases[(session.score > 0 ? session.highest : highLevel) - 1],
+      merges: session.merges || lifetimeStats.totalMerges,
+      maxCombo: session.maxCombo || lifetimeStats.bestCombo,
+      unlockedCount: unlocked.size,
+      achievementCount: unlockedAchievements.length,
+      totalStars: getTotalStars(challengeRecords)
+    });
+  }
+
+  function exportReportCardPng() {
+    const dataUrl = buildReportCardDataUrl();
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `hecheng-lab-report-${getUtc8DateString()}.png`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    return dataUrl;
+  }
+
+  // ====== Active Lab Tools Execution ======
+  function addSmokeFX(x, y, color = '#cfd8e3') {
+    if (reducedMotion) return;
+    for (let i = 0; i < 16; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (0.8 + Math.random() * 2.6) * scale;
+      sparks.push({
+        x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 1.4 * scale,
+        life: 1, decay: 0.02 + Math.random() * 0.015, size: (3 + Math.random() * 3.5) * scale, color
+      });
+    }
+  }
+
+  function activateTool(toolId) {
+    if (!playing()) return false;
+    if (session.activeTool === toolId) {
+      session.activeTool = null;
+      syncToolDockUI();
+      return true;
+    }
+    if (!session.canUseTool(toolId)) return false;
+
+    if (toolId === 'swap') {
+      if (!session.consumeTool('swap')) return false;
+      const tmpL = held, tmpV = heldVariant;
+      held = next; heldVariant = nextVariant;
+      next = tmpL; nextVariant = tmpV;
+      lifetimeStats.swapUses += 1;
+      storage.saveStats(lifetimeStats);
+      clampAim();
+      updateNextPreview();
+      audio.play('swap', held);
+      syncToolDockUI();
+      checkAchievements();
+      needsRender = true;
+      return true;
+    }
+
+    if (toolId === 'degauss') {
+      const bodies = pieces();
+      if (!bodies.length || !session.consumeTool('degauss')) return false;
+      for (const b of bodies) {
+        if (b.isSleeping) Sleeping.set(b, false);
+        const dir = b.position.x < width / 2 ? 1 : -1;
+        Body.setVelocity(b, {
+          x: clamp(b.velocity.x + dir * (2.2 + Math.random() * 2.2), -7, 7),
+          y: clamp(b.velocity.y - (3.5 + Math.random() * 2.5), -8, 4)
+        });
+      }
+      if (!reducedMotion) {
+        shakePower = 3.6 * scale;
+        shakeUntil = feedbackTime + 260;
+      }
+      lifetimeStats.degaussUses += 1;
+      storage.saveStats(lifetimeStats);
+      audio.play('degauss', 5);
+      emitPcbPulse('#58c4dc');
+      syncToolDockUI();
+      checkAchievements();
+      return true;
+    }
+
+    // Targeting tools: desolder / boost
+    session.activeTool = toolId;
+    syncToolDockUI();
+    return true;
+  }
+
+  function applyTargetedToolAt(x, y) {
+    const toolId = session.activeTool;
+    if (!toolId) return false;
+    const bodies = pieces();
+    let target = null;
+    let bestDist = Infinity;
+    for (const b of bodies) {
+      const r = radiusOf(b.plugin.level);
+      const d = Math.hypot(b.position.x - x, b.position.y - y);
+      if (d <= r + 10 * scale && d < bestDist) {
+        bestDist = d;
+        target = b;
+      }
+    }
+
+    if (!target) {
+      session.activeTool = null;
+      syncToolDockUI();
+      return false;
+    }
+
+    if (toolId === 'desolder') {
+      if (!session.consumeTool('desolder')) return false;
+      const bx = target.position.x, by = target.position.y, lv = target.plugin.level;
+      Composite.remove(engine.world, target);
+      addSmokeFX(bx, by, '#cfd8e3');
+      effects.push({ x: bx, y: by, level: lv, points: 0, label: '已吸锡', color: '#cfd8e3', born: feedbackTime, radius: radiusOf(lv) });
+      lifetimeStats.desolderUses += 1;
+      storage.saveStats(lifetimeStats);
+      audio.play('desolder', lv);
+      syncToolDockUI();
+      updateClearUI();
+      checkAchievements();
+      return true;
+    }
+
+    if (toolId === 'boost') {
+      const lv = target.plugin.level;
+      if (lv > LAB_TOOLS.boost.maxTargetLevel) {
+        // Cannot boost Lv.8+
+        effects.push({ x: target.position.x, y: target.position.y, level: lv, points: 0, label: '最高升至 Lv.8', color: '#ff9c94', born: feedbackTime, radius: radiusOf(lv) });
+        session.activeTool = null;
+        syncToolDockUI();
+        return false;
+      }
+      if (!session.consumeTool('boost')) return false;
+      const bx = target.position.x, by = target.position.y;
+      const nextLv = lv + 1;
+      const wasCold = target.plugin.variant === 'cold';
+      Composite.remove(engine.world, target);
+      const upgraded = spawn(nextLv, bx, by, true, wasCold ? 'gold' : target.plugin.variant);
+      Body.setVelocity(upgraded, { x: 0, y: -1.4 });
+      if (nextLv > session.highest) session.highest = nextLv;
+      unlockLevel(nextLv);
+      addMergeFX(bx, by, nextLv, 0, '超频 +1', true);
+      lifetimeStats.boostUses += 1;
+      storage.saveStats(lifetimeStats);
+      audio.play('boost', nextLv);
+      updateProgressUI();
+      syncToolDockUI();
+      checkAchievements();
+      return true;
+    }
+
+    return false;
+  }
+
   // ====== Physics Spawning, Dropping & Merging ======
-  function spawn(level, x = width / 2, y = height / 3, merged = false) {
+  function rollNextPiece() {
+    const lv = pickRandomSpawnLevel(() => session.nextRand());
+    const variant = rollSpawnVariant({
+      mode: session.mode,
+      challengeId: session.challenge ? session.challenge.id : null,
+      score: session.score,
+      rand: () => session.nextRand()
+    });
+    return { level: lv, variant };
+  }
+
+  function spawn(level, x = width / 2, y = height / 3, merged = false, variant = 'normal') {
     const r = radiusOf(level);
     const body = Bodies.circle(
       clamp(x, r + 2, Math.max(r + 2, width - r - 2)),
@@ -801,6 +1146,7 @@ import { SynthAudioEngine } from './core/audio.js';
     );
     body.plugin = {
       level,
+      variant,
       born: now(),
       settled: merged,
       dangerSince: null,
@@ -813,17 +1159,21 @@ import { SynthAudioEngine } from './core/audio.js';
   }
 
   function drop() {
-    if (!playing() || now() < readyAt) return false;
+    if (!playing() || now() < readyAt || session.activeTool) return false;
     const dropRes = session.recordDrop();
     if (!dropRes.allowed) return false;
 
-    const body = spawn(held, aim, aimY(), false);
+    const body = spawn(held, aim, aimY(), false, heldVariant);
     Body.setVelocity(body, { x: clamp(heldSway * 0.15, -1.2, 1.2), y: 1.6 });
     audio.play('drop', held);
     haptic(6);
 
     held = next;
-    next = pickRandomSpawnLevel();
+    heldVariant = nextVariant;
+    const nxt = rollNextPiece();
+    next = nxt.level;
+    nextVariant = nxt.variant;
+
     readyAt = now() + 360;
     clampAim();
     updateNextPreview();
@@ -837,68 +1187,95 @@ import { SynthAudioEngine } from './core/audio.js';
     return true;
   }
 
-  function addMergeFX(x, y, level, points, label) {
+  function addMergeFX(x, y, level, points, label, forceCyan = false) {
     const comp = getComponent(level);
-    effects.push({
-      x, y, level, points, label,
-      color: session.overclockActive ? '#58c4dc' : comp.glowColor,
-      born: feedbackTime,
-      radius: radiusOf(level)
-    });
-    if (effects.length > 10) effects.shift();
+    const color = forceCyan || session.overclockActive ? '#58c4dc' : comp.glowColor;
+    effects.push({ x, y, level, points, label, color, born: feedbackTime, radius: radiusOf(level) });
+    if (effects.length > 12) effects.shift();
 
     if (!reducedMotion) {
-      // Electric solder sparks
-      const sparkCount = Math.min(18, 7 + level);
+      const sparkCount = Math.min(22, 8 + level);
       for (let i = 0; i < sparkCount; i++) {
         const ang = (Math.PI * 2 * i) / sparkCount + (Math.random() - 0.5) * 0.4;
-        const spd = (1.6 + Math.random() * 3.4) * scale;
+        const spd = (1.6 + Math.random() * 3.6) * scale;
         sparks.push({
           x, y,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd - 0.9 * scale,
           life: 1,
-          decay: 0.022 + Math.random() * 0.018,
-          size: (1.8 + Math.random() * 2.2) * scale,
-          color: session.overclockActive && i % 2 === 0 ? '#7de8ff' : comp.glowColor
+          decay: 0.02 + Math.random() * 0.018,
+          size: (1.8 + Math.random() * 2.4) * scale,
+          color
         });
       }
-      if (sparks.length > 90) sparks.splice(0, sparks.length - 90);
+      if (sparks.length > 110) sparks.splice(0, sparks.length - 110);
 
-      // Jagged electric arcs
-      const arcCount = level >= 5 ? 4 : 2;
+      const arcCount = level >= 5 || forceCyan ? 4 : 2;
       for (let a = 0; a < arcCount; a++) {
         const ang = Math.random() * Math.PI * 2;
-        const len = (radiusOf(level) * (1.2 + Math.random() * 0.7));
+        const len = radiusOf(level) * (1.2 + Math.random() * 0.75);
         const pts = [[x, y]];
-        const segs = 4;
-        for (let s = 1; s <= segs; s++) {
-          const frac = s / segs;
-          const jitter = s === segs ? 0 : (Math.random() - 0.5) * 16 * scale;
+        for (let s = 1; s <= 4; s++) {
+          const frac = s / 4;
+          const jitter = s === 4 ? 0 : (Math.random() - 0.5) * 16 * scale;
           pts.push([
             x + Math.cos(ang) * len * frac - Math.sin(ang) * jitter,
             y + Math.sin(ang) * len * frac + Math.cos(ang) * jitter
           ]);
         }
-        arcs.push({
-          pts,
-          born: feedbackTime,
-          duration: 210,
-          color: session.overclockActive ? '#8cf0ff' : '#ffe3ad'
-        });
+        arcs.push({ pts, born: feedbackTime, duration: 220, color });
       }
-      if (arcs.length > 16) arcs.splice(0, arcs.length - 16);
+      if (arcs.length > 18) arcs.splice(0, arcs.length - 18);
 
-      emitPcbPulse(session.overclockActive ? '#58c4dc' : comp.accentColor);
+      emitPcbPulse(color);
     }
   }
 
   function celebrateCPU() {
     cpuFlashAt = feedbackTime;
     $('cpu-flash').hidden = false;
+    lifetimeStats.cpuCount += 1;
+    storage.saveStats(lifetimeStats);
     audio.play('cpu', 10);
     haptic([24, 30, 36]);
     for (let i = 0; i < 4; i++) emitPcbPulse('#ffe0a8');
+  }
+
+  function triggerReflowShockwave(mx, my, sourceRadius) {
+    const blastRadius = sourceRadius * 2.2 + 56 * scale;
+    for (const body of pieces()) {
+      if (body.plugin.variant === 'cold' && isWithinReflowRadius(mx, my, body.position.x, body.position.y, blastRadius)) {
+        body.plugin.variant = 'gold';
+        body.plugin.popAt = feedbackTime;
+        const rep = session.recordColdSolderRepair();
+        if (rep) {
+          lifetimeStats.coldRepairs += 1;
+          storage.saveStats(lifetimeStats);
+          addMergeFX(body.position.x, body.position.y, body.plugin.level, rep.bonusPoints, '热风返修→沉金', true);
+          audio.play('reflow', body.plugin.level);
+        }
+      }
+    }
+  }
+
+  function persistRunningRecords() {
+    if (session.mode === 'normal' && session.score > bests.normal) {
+      bests.normal = session.score;
+      storage.saveBest('normal', bests.normal);
+    } else if (session.mode === 'tilt' && session.score > bests.tilt) {
+      bests.tilt = session.score;
+      storage.saveBest('tilt', bests.tilt);
+    } else if (session.mode === 'daily' && session.dailyDate) {
+      const prev = dailyRecords[session.dailyDate] || { bestScore: 0, highest: 1, runs: 1 };
+      if (session.score > prev.bestScore || session.highest > prev.highest) {
+        dailyRecords[session.dailyDate] = {
+          bestScore: Math.max(prev.bestScore, session.score),
+          highest: Math.max(prev.highest, session.highest),
+          runs: Math.max(1, prev.runs)
+        };
+        storage.saveDaily(dailyRecords);
+      }
+    }
   }
 
   function processMerges() {
@@ -907,37 +1284,40 @@ import { SynthAudioEngine } from './core/audio.js';
     for (const [a, b] of mergePairs) {
       if (used.has(a.id) || used.has(b.id)) continue;
       if (!Composite.get(engine.world, a.id, 'body') || !Composite.get(engine.world, b.id, 'body')) continue;
-      const level = a.plugin.level;
-      if (level !== b.plugin.level) continue;
+      if (!canComponentsMerge(a.plugin, b.plugin)) continue;
       used.add(a.id);
       used.add(b.id);
 
+      const level = a.plugin.level;
+      const isGold = a.plugin.variant === 'gold' || b.plugin.variant === 'gold';
       const x = (a.position.x + b.position.x) / 2;
       const y = (a.position.y + b.position.y) / 2;
       Composite.remove(engine.world, a);
       Composite.remove(engine.world, b);
 
-      const res = session.recordMerge(level, feedbackTime);
+      const res = session.recordMerge(level, feedbackTime, { isGold });
       if (!res) continue;
 
       lifetimeStats.totalMerges += 1;
+      if (isGold) lifetimeStats.goldMerges += 1;
       if (res.combo > lifetimeStats.bestCombo) lifetimeStats.bestCombo = res.combo;
       if (res.overclockTriggered) {
         lifetimeStats.totalOverclocks += 1;
         audio.play('overclock', res.targetLevel);
       }
+      storage.saveStats(lifetimeStats);
 
       unlockLevel(res.targetLevel);
       audio.intensifyMusic(Math.min(1, (res.combo - 1) / 5));
 
       hitStopUntil = Math.max(hitStopUntil, feedbackTime + 35 + res.targetLevel * 4);
       if (!reducedMotion) {
-        shakePower = Math.min(3 * scale, (0.5 + res.targetLevel * 0.2) * scale);
+        shakePower = Math.min(3.2 * scale, (0.5 + res.targetLevel * 0.2) * scale);
         shakeUntil = feedbackTime + 170;
       }
 
       if (level < MAX_LEVEL) {
-        const body = spawn(res.targetLevel, x, y, true);
+        const body = spawn(res.targetLevel, x, y, true, 'normal');
         Body.setVelocity(body, {
           x: clamp((a.velocity.x + b.velocity.x) * 0.22, -1.8, 1.8),
           y: clamp((a.velocity.y + b.velocity.y) * 0.2 - 0.35, -1.2, 0.8)
@@ -945,31 +1325,30 @@ import { SynthAudioEngine } from './core/audio.js';
         Body.setAngularVelocity(body, clamp((a.angularVelocity + b.angularVelocity) * 0.2, -0.06, 0.06));
       }
 
-      // Persist best score immediately in classic / tilt
-      if (session.mode === 'normal' && session.score > bests.normal) {
-        bests.normal = session.score;
-        storage.saveBest('normal', bests.normal);
-      } else if (session.mode === 'tilt' && session.score > bests.tilt) {
-        bests.tilt = session.score;
-        storage.saveBest('tilt', bests.tilt);
-      }
+      // Repair nearby cold-soldered pieces via hot-air reflow shockwave!
+      triggerReflowShockwave(x, y, radiusOf(res.targetLevel));
 
+      persistRunningRecords();
       haptic(res.targetLevel < 5 ? 8 + res.targetLevel * 2 : [12, 22, 10]);
-      const compName = level === MAX_LEVEL ? 'CPU ×2' : getComponent(res.targetLevel).name;
-      addMergeFX(x, y, res.targetLevel, res.points, compName);
 
-      if (res.combo >= 2 || res.overclockTriggered) {
+      const compName = level === MAX_LEVEL ? 'CPU ×2' : getComponent(res.targetLevel).name;
+      const fxLabel = isGold ? `✨沉金 2× ${compName}` : compName;
+      addMergeFX(x, y, res.targetLevel, res.points, fxLabel, isGold);
+
+      if (res.combo >= 2 || res.overclockTriggered || isGold) {
         comboLabel = {
           x,
           y: Math.max(30 * scale, y - radiusOf(res.targetLevel) - 42 * scale),
           born: feedbackTime,
-          text: res.overclockTriggered ? '⚡ OVERCLOCK 1.5×' : `COMBO ×${res.combo}`,
+          text: res.overclockTriggered ? '⚡ OVERCLOCK 1.5×' : isGold ? '✨ ENIG GOLD 2×' : `COMBO ×${res.combo}`,
           cyan: res.overclockTriggered || session.overclockActive
         };
       }
 
       if (res.targetLevel === MAX_LEVEL && level < MAX_LEVEL) celebrateCPU();
-      else audio.play('merge', res.targetLevel, res.combo);
+      else audio.play(isGold ? 'goldMerge' : 'merge', res.targetLevel, res.combo);
+
+      checkAchievements();
 
       if (res.challengeWon) {
         finishRound();
@@ -986,11 +1365,10 @@ import { SynthAudioEngine } from './core/audio.js';
   Events.on(engine, 'collisionStart', event => {
     for (const pair of event.pairs) {
       const { bodyA, bodyB } = pair;
-      if (bodyA.plugin?.level && bodyB.plugin?.level && bodyA.plugin.level === bodyB.plugin.level) {
+      if (bodyA.plugin?.level && bodyB.plugin?.level && canComponentsMerge(bodyA.plugin, bodyB.plugin)) {
         mergePairs.push([bodyA, bodyB]);
         continue;
       }
-      // Subtle impact squash + sound
       const relSpeed = Math.hypot(bodyA.velocity.x - bodyB.velocity.x, bodyA.velocity.y - bodyB.velocity.y);
       if (relSpeed > 1.8) {
         if (bodyA.plugin?.level) {
@@ -1014,8 +1392,7 @@ import { SynthAudioEngine } from './core/audio.js';
   function clearScreen() {
     if (!playing() || !session.isClearReady()) return false;
     const bodies = pieces();
-    if (!bodies.length) return false;
-    if (!session.consumeClearCharge()) return false;
+    if (!bodies.length || !session.consumeClearCharge()) return false;
 
     const ordered = bodies
       .map(body => ({ body, distance: Math.hypot(body.position.x - width / 2, height - body.position.y) }))
@@ -1031,6 +1408,7 @@ import { SynthAudioEngine } from './core/audio.js';
     clearing = true;
     clearElapsed = 0;
     clearIndex = 0;
+    session.activeTool = null;
     if (pointer !== null && board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
     pointer = null;
     heldSway = 0;
@@ -1039,6 +1417,7 @@ import { SynthAudioEngine } from './core/audio.js';
     hitStopUntil = 0;
     board.classList.remove('danger');
     updateClearUI();
+    syncToolDockUI();
     needsRender = true;
     return true;
   }
@@ -1062,18 +1441,12 @@ import { SynthAudioEngine } from './core/audio.js';
       mergePairs = [];
       readyAt = now() + 160;
       updateClearUI();
+      syncToolDockUI();
     }
     needsRender = true;
   }
 
-  function setClearCharge(ratio) {
-    const r = clamp(Number(ratio) || 0, 0, 1);
-    session.clearProgress = Math.round(r * CLEAR_MERGES_REQUIRED);
-    updateClearUI();
-    return session.getClearRatio();
-  }
-
-  // ====== Danger Countdown & Round End ======
+  // ====== Danger & Round End ======
   function checkDanger() {
     let maxElapsed = 0;
     for (const body of pieces()) {
@@ -1110,12 +1483,14 @@ import { SynthAudioEngine } from './core/audio.js';
     clearQueue = [];
     hitStopUntil = 0;
     challengeStepCheckAt = null;
-    board.classList.remove('danger');
+    session.activeTool = null;
+    board.classList.remove('danger', 'targeting');
     $('danger-timer').hidden = true;
     $('danger-bar-wrap').hidden = true;
 
     lifetimeStats.totalGames += 1;
     storage.saveStats(lifetimeStats);
+    persistRunningRecords();
 
     const overTitle = $('over-title');
     const overSub = $('over-subtitle');
@@ -1133,7 +1508,6 @@ import { SynthAudioEngine } from './core/audio.js';
         knowledgeEl.hidden = false;
         knowledgeEl.textContent = `💡 工程原理：${ch.knowledge}`;
 
-        // Persist best challenge record
         const prev = challengeRecords[ch.id] || { stars: 0, bestSteps: null, bestScore: 0, cleared: false };
         challengeRecords[ch.id] = {
           stars: Math.max(prev.stars, session.starsEarned),
@@ -1142,6 +1516,7 @@ import { SynthAudioEngine } from './core/audio.js';
           cleared: true
         };
         storage.saveChallenges(challengeRecords);
+        checkAchievements();
 
         const idx = CHALLENGES.findIndex(c => c.id === ch.id);
         nextChBtn.hidden = idx < 0 || idx >= CHALLENGES.length - 1;
@@ -1158,6 +1533,17 @@ import { SynthAudioEngine } from './core/audio.js';
       $('round-best-label').textContent = '步数限制';
       $('round-best').textContent = `${session.stepsUsed}/${ch.maxSteps}`;
       $('new-record').style.visibility = 'hidden';
+    } else if (session.mode === 'daily') {
+      const rec = dailyRecords[session.dailyDate] || { bestScore: session.score };
+      overTitle.textContent = '每日实验结算';
+      overSub.textContent = `${session.dailyDate} · ${session.dailyRng.seedCode}`;
+      starsEl.hidden = true;
+      knowledgeEl.hidden = true;
+      nextChBtn.hidden = true;
+      $('round-best-label').textContent = '今日最佳';
+      $('round-best').textContent = format(rec.bestScore);
+      $('new-record').style.visibility = session.score > roundBest ? 'visible' : 'hidden';
+      audio.play('over');
     } else {
       overTitle.textContent = '本局结束';
       overSub.textContent = `${session.mode === 'tilt' ? '摇摆体感模式 · ' : ''}元件堆过了警戒线`;
@@ -1187,8 +1573,22 @@ import { SynthAudioEngine } from './core/audio.js';
 
   function resetRound(newMode = session.mode, challengeId = selectedChallengeId) {
     selectedChallengeId = challengeId;
-    session = new GameSession({ mode: newMode, challengeId });
-    roundBest = newMode === 'tilt' ? bests.tilt : bests.normal;
+    const today = getUtc8DateString();
+    session = new GameSession({ mode: newMode, challengeId, dailyDate: today });
+    roundBest = newMode === 'tilt'
+      ? bests.tilt
+      : newMode === 'daily'
+        ? (dailyRecords[today]?.bestScore || 0)
+        : bests.normal;
+
+    if (newMode === 'daily') {
+      lifetimeStats.dailyRuns += 1;
+      storage.saveStats(lifetimeStats);
+      const prev = dailyRecords[today] || { bestScore: 0, highest: 1, runs: 0 };
+      dailyRecords[today] = { ...prev, runs: prev.runs + 1 };
+      storage.saveDaily(dailyRecords);
+      checkAchievements();
+    }
 
     tilt.reset(newMode === 'tilt');
     for (const body of pieces()) Composite.remove(engine.world, body);
@@ -1206,7 +1606,7 @@ import { SynthAudioEngine } from './core/audio.js';
     cpuFlashAt = lastImpactSound = -Infinity;
     challengeStepCheckAt = null;
     $('cpu-flash').hidden = true;
-    board.classList.remove('danger');
+    board.classList.remove('danger', 'targeting');
     $('danger-timer').hidden = true;
     $('danger-bar-wrap').hidden = true;
 
@@ -1215,8 +1615,10 @@ import { SynthAudioEngine } from './core/audio.js';
     clearToasts();
     audio.intensifyMusic(0);
 
-    held = pickRandomSpawnLevel();
-    next = pickRandomSpawnLevel();
+    const p1 = rollNextPiece();
+    const p2 = rollNextPiece();
+    held = p1.level; heldVariant = p1.variant;
+    next = p2.level; nextVariant = p2.variant;
     aim = heldX = width / 2;
     readyAt = 0;
     screen = 'game';
@@ -1231,8 +1633,8 @@ import { SynthAudioEngine } from './core/audio.js';
   }
 
   function start(selectedMode = 'normal') {
-    const m = selectedMode === 'tilt' ? 'tilt' : selectedMode === 'challenge' ? 'challenge' : 'normal';
-    resetRound(m, selectedChallengeId);
+    const valid = ['normal', 'challenge', 'daily', 'tilt'].includes(selectedMode) ? selectedMode : 'normal';
+    resetRound(valid, selectedChallengeId);
   }
 
   function startChallenge(challengeId = selectedChallengeId) {
@@ -1255,30 +1657,24 @@ import { SynthAudioEngine } from './core/audio.js';
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, width, height);
-
     if (shakeX || shakeY) ctx.translate(shakeX, shakeY);
 
-    // Subtle workbench center axis & ruler ticks
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
     ctx.lineWidth = 1;
     for (let y = 40; y < height; y += 40) {
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(6, y);
-      ctx.moveTo(width - 6, y);
-      ctx.lineTo(width, y);
+      ctx.moveTo(0, y); ctx.lineTo(6, y);
+      ctx.moveTo(width - 6, y); ctx.lineTo(width, y);
       ctx.stroke();
     }
 
-    // Aiming laser guide & held piece preview
-    if (playing() && now() >= readyAt) {
+    if (playing() && now() >= readyAt && !session.activeTool) {
       const y = aimY();
       const r = radiusOf(held);
-      const comp = getComponent(held);
-
+      const skin = getSkin(currentSkinId);
       const grad = ctx.createLinearGradient(heldX, y + r, heldX, height);
-      grad.addColorStop(0, session.overclockActive ? 'rgba(88, 196, 220, 0.45)' : 'rgba(229, 184, 120, 0.38)');
-      grad.addColorStop(1, 'rgba(229, 184, 120, 0.02)');
+      grad.addColorStop(0, (session.overclockActive ? skin.cyan : skin.accent) + '66');
+      grad.addColorStop(1, skin.accent + '05');
       ctx.save();
       ctx.setLineDash([4, 5]);
       ctx.strokeStyle = grad;
@@ -1289,27 +1685,18 @@ import { SynthAudioEngine } from './core/audio.js';
       ctx.stroke();
       ctx.restore();
 
-      // Subtle halo behind held piece
-      ctx.beginPath();
-      ctx.fillStyle = comp.accentColor + '22';
-      ctx.arc(heldX, y, r + 4, 0, Math.PI * 2);
-      ctx.fill();
-
-      drawDisc(ctx, held, heldX, y, r * 2, clamp(heldSway * 0.02, -0.22, 0.22), 0.96);
+      drawDisc(ctx, held, heldX, y, r * 2, clamp(heldSway * 0.02, -0.22, 0.22), 0.96, 0, 0, heldVariant);
     }
 
-    // Render all physics bodies
     for (const body of pieces()) {
       const meta = body.plugin;
       let pop = 1;
       if (!reducedMotion && meta.popAt !== null) {
         const elapsed = feedbackTime - meta.popAt;
-        if (elapsed < 280) {
-          pop += 0.11 * Math.sin((Math.PI * elapsed) / 280) * (1 - elapsed / 340);
-        }
+        if (elapsed < 280) pop += 0.11 * Math.sin((Math.PI * elapsed) / 280) * (1 - elapsed / 340);
       }
       const d = radiusOf(meta.level) * 2 * pop;
-      drawDisc(ctx, meta.level, body.position.x, body.position.y, d, body.angle, 1, meta.squash || 0, meta.squashAngle || 0);
+      drawDisc(ctx, meta.level, body.position.x, body.position.y, d, body.angle, 1, meta.squash || 0, meta.squashAngle || 0, meta.variant || 'normal');
     }
     ctx.restore();
   }
@@ -1323,17 +1710,14 @@ import { SynthAudioEngine } from './core/audio.js';
 
     const bRect = board.getBoundingClientRect();
     const aRect = app.getBoundingClientRect();
-    const ox = bRect.left - aRect.left + board.clientLeft;
-    const oy = bRect.top - aRect.top + board.clientTop;
-    fxCtx.translate(ox, oy);
+    fxCtx.translate(bRect.left - aRect.left + board.clientLeft, bRect.top - aRect.top + board.clientTop);
 
-    // Shockwaves & score popups
     for (let i = effects.length - 1; i >= 0; i--) {
       const e = effects[i];
-      const t = (feedbackTime - e.born) / 560;
+      const t = (feedbackTime - e.born) / 580;
       if (t >= 1) { effects.splice(i, 1); continue; }
       const ease = 1 - (1 - t) ** 3;
-      const rad = e.radius * (0.7 + ease * 1.45);
+      const rad = e.radius * (0.7 + ease * 1.5);
       fxCtx.save();
       fxCtx.globalAlpha = (1 - t) * 0.72;
       fxCtx.strokeStyle = e.color;
@@ -1342,17 +1726,15 @@ import { SynthAudioEngine } from './core/audio.js';
       fxCtx.arc(e.x, e.y, rad, 0, Math.PI * 2);
       fxCtx.stroke();
 
-      // Floating score text
       fxCtx.globalAlpha = 1 - t ** 2;
-      fxCtx.font = `600 ${Math.round(13 * scale)}px "Geist Mono", monospace`;
+      fxCtx.font = `600 ${Math.round(13 * scale)}px "Geist Mono", sans-serif`;
       fxCtx.textAlign = 'center';
       fxCtx.fillStyle = '#fff5e4';
-      const floatY = e.y - e.radius * 0.5 - ease * 30 * scale;
-      fxCtx.fillText(`+${e.points}${e.label ? ' ' + e.label : ''}`, e.x, floatY);
+      const txt = e.points > 0 ? `+${e.points}${e.label ? ' ' + e.label : ''}` : e.label;
+      fxCtx.fillText(txt, e.x, e.y - e.radius * 0.5 - ease * 32 * scale);
       fxCtx.restore();
     }
 
-    // Electric arcs
     for (let i = arcs.length - 1; i >= 0; i--) {
       const a = arcs[i];
       const t = (feedbackTime - a.born) / a.duration;
@@ -1369,13 +1751,9 @@ import { SynthAudioEngine } from './core/audio.js';
       fxCtx.restore();
     }
 
-    // Solder sparks
     for (let i = sparks.length - 1; i >= 0; i--) {
       const sp = sparks[i];
-      sp.x += sp.vx;
-      sp.y += sp.vy;
-      sp.vy += 0.12 * scale;
-      sp.life -= sp.decay;
+      sp.x += sp.vx; sp.y += sp.vy; sp.vy += 0.12 * scale; sp.life -= sp.decay;
       if (sp.life <= 0) { sparks.splice(i, 1); continue; }
       fxCtx.save();
       fxCtx.globalAlpha = sp.life;
@@ -1386,12 +1764,10 @@ import { SynthAudioEngine } from './core/audio.js';
       fxCtx.restore();
     }
 
-    // Combo / Overclock banner
     if (comboLabel) {
-      const t = (feedbackTime - comboLabel.born) / 900;
-      if (t >= 1) {
-        comboLabel = null;
-      } else {
+      const t = (feedbackTime - comboLabel.born) / 920;
+      if (t >= 1) comboLabel = null;
+      else {
         fxCtx.save();
         fxCtx.globalAlpha = 1 - t ** 2;
         fxCtx.font = `700 ${Math.round(15 * scale)}px "Geist Mono", sans-serif`;
@@ -1399,35 +1775,46 @@ import { SynthAudioEngine } from './core/audio.js';
         fxCtx.fillStyle = comboLabel.cyan ? '#7de8ff' : '#f5cd8c';
         fxCtx.shadowColor = comboLabel.cyan ? '#58c4dc' : '#e5b878';
         fxCtx.shadowBlur = 10;
-        fxCtx.fillText(comboLabel.text, clamp(comboLabel.x, 70, width - 70), comboLabel.y - t * 24 * scale);
+        fxCtx.fillText(comboLabel.text, clamp(comboLabel.x, 76, width - 76), comboLabel.y - t * 24 * scale);
         fxCtx.restore();
       }
     }
-
     fxCtx.restore();
   }
 
   // ====== Input Handling ======
-  function updateAimFromEvent(event) {
+  function boardCoords(event) {
     const rect = board.getBoundingClientRect();
-    aim = event.clientX - rect.left - board.clientLeft;
-    clampAim();
+    return {
+      x: event.clientX - rect.left - board.clientLeft,
+      y: event.clientY - rect.top - board.clientTop
+    };
   }
 
   board.addEventListener('pointerdown', event => {
-    if (!playing() || pointer !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (!playing() || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (event.target.closest('#tool-banner')) return;
     event.preventDefault();
+    const pos = boardCoords(event);
+
+    if (session.activeTool) {
+      applyTargetedToolAt(pos.x, pos.y);
+      return;
+    }
+
+    if (pointer !== null) return;
     pointer = event.pointerId;
     board.setPointerCapture(pointer);
-    updateAimFromEvent(event);
-    heldX = aim;
+    aim = heldX = pos.x;
+    clampAim();
     needsRender = true;
   });
 
   board.addEventListener('pointermove', event => {
     if (pointer !== event.pointerId) return;
     event.preventDefault();
-    updateAimFromEvent(event);
+    aim = boardCoords(event).x;
+    clampAim();
     needsRender = true;
   });
 
@@ -1436,7 +1823,8 @@ import { SynthAudioEngine } from './core/audio.js';
     if (board.hasPointerCapture(pointer)) board.releasePointerCapture(pointer);
     pointer = null;
     if (shouldDrop) {
-      updateAimFromEvent(event);
+      aim = boardCoords(event).x;
+      clampAim();
       drop();
     }
   }
@@ -1449,24 +1837,19 @@ import { SynthAudioEngine } from './core/audio.js';
       document.body.classList.add('kbd');
     }
     if (event.key === 'Escape') {
+      if (session.activeTool) { session.activeTool = null; syncToolDockUI(); return; }
       if (settingsOpen) { settingsOpen = false; syncScreens(); return; }
       if (confirmRestartOpen) { confirmRestartOpen = false; syncScreens(); return; }
-      if (screen === 'dex') { closeDex(); return; }
-      if (screen === 'challenges') { closeChallenges(); return; }
+      if (screen === 'dex' || screen === 'challenges' || screen === 'achievements') { closeSubScreen(); return; }
     }
     if (!playing()) return;
     if (session.mode !== 'tilt') {
-      if (event.key === 'ArrowLeft' || event.key === 'a' || event.key === 'A') {
-        aim -= 18 * scale; clampAim(); needsRender = true;
-      } else if (event.key === 'ArrowRight' || event.key === 'd' || event.key === 'D') {
-        aim += 18 * scale; clampAim(); needsRender = true;
-      }
+      if (event.key === 'ArrowLeft' || event.key === 'a' || event.key === 'A') { aim -= 18 * scale; clampAim(); }
+      else if (event.key === 'ArrowRight' || event.key === 'd' || event.key === 'D') { aim += 18 * scale; clampAim(); }
     }
-    if (event.key === ' ' || event.key === 'Enter') {
-      if (document.activeElement === board || document.activeElement === document.body) {
-        event.preventDefault();
-        drop();
-      }
+    if ((event.key === ' ' || event.key === 'Enter') && (document.activeElement === board || document.activeElement === document.body)) {
+      event.preventDefault();
+      drop();
     }
   }, true);
 
@@ -1475,29 +1858,42 @@ import { SynthAudioEngine } from './core/audio.js';
   // ====== Button Wiring ======
   $('start').addEventListener('click', () => start('normal'));
   $('start-tilt').addEventListener('click', () => start('tilt'));
+  $('start-daily').addEventListener('click', () => start('daily'));
   $('start-challenge').addEventListener('click', openChallenges);
   $('title-dex').addEventListener('click', openDex);
+  $('title-ach').addEventListener('click', openAchievements);
 
   $('open-dex').addEventListener('click', openDex);
   $('over-dex').addEventListener('click', openDex);
   $('wb-open-dex').addEventListener('click', openDex);
-  $('back').addEventListener('click', closeDex);
+  $('back').addEventListener('click', closeSubScreen);
 
-  $('open-challenges').addEventListener('click', openChallenges);
-  $('wb-open-challenges').addEventListener('click', openChallenges);
+  $('open-ach').addEventListener('click', openAchievements);
+  $('wb-open-ach').addEventListener('click', openAchievements);
+  $('ach-back').addEventListener('click', closeSubScreen);
+
   $('wb-ch-switch').addEventListener('click', openChallenges);
-  $('challenge-back').addEventListener('click', closeChallenges);
+  $('ch-strip-code').addEventListener('click', openChallenges);
+  $('challenge-back').addEventListener('click', closeSubScreen);
 
   $('wb-mode-normal').addEventListener('click', () => start('normal'));
   $('wb-mode-challenge').addEventListener('click', () => startChallenge(selectedChallengeId));
+  $('wb-mode-daily').addEventListener('click', () => start('daily'));
   $('wb-mode-tilt').addEventListener('click', () => start('tilt'));
+
+  for (const id of TOOL_ORDER) {
+    $('tool-' + id).addEventListener('click', () => activateTool(id));
+  }
+  $('tool-banner-cancel').addEventListener('click', () => { session.activeTool = null; syncToolDockUI(); });
+
+  $('wb-export-png').addEventListener('click', exportReportCardPng);
+  $('ach-export-png').addEventListener('click', exportReportCardPng);
+  $('over-export-png').addEventListener('click', exportReportCardPng);
 
   $('restart').addEventListener('click', () => resetRound(session.mode, selectedChallengeId));
   $('next-challenge').addEventListener('click', () => {
     const idx = CHALLENGES.findIndex(c => c.id === selectedChallengeId);
-    if (idx >= 0 && idx + 1 < CHALLENGES.length) {
-      startChallenge(CHALLENGES[idx + 1].id);
-    }
+    if (idx >= 0 && idx + 1 < CHALLENGES.length) startChallenge(CHALLENGES[idx + 1].id);
   });
 
   $('btn-restart-hud').addEventListener('click', requestRestart);
@@ -1520,28 +1916,15 @@ import { SynthAudioEngine } from './core/audio.js';
   function openSettings() { settingsOpen = true; syncScreens(); $('close-settings').focus({ preventScroll: true }); }
   function closeSettings() { settingsOpen = false; syncScreens(); }
   $('open-settings').addEventListener('click', openSettings);
-  $('wb-settings').addEventListener('click', openSettings);
   $('close-settings').addEventListener('click', closeSettings);
   $('settings-screen').addEventListener('click', e => { if (e.target === $('settings-screen')) closeSettings(); });
   $('confirm-restart-screen').addEventListener('click', e => { if (e.target === $('confirm-restart-screen')) { confirmRestartOpen = false; syncScreens(); } });
 
-  $('sfx-volume').addEventListener('input', e => {
-    audio.setSfxVolume(e.target.value);
-    storage.writeRaw('sfxVolume', audio.sfxVolume);
-    syncAudioUI();
-  });
-  $('music-volume').addEventListener('input', e => {
-    audio.setMusicVolume(e.target.value);
-    storage.writeRaw('musicVolume', audio.musicVolume);
-    syncAudioUI();
-  });
-  $('music').addEventListener('click', () => {
-    audio.setMusic(!audio.musicOn);
-    storage.writeRaw('music', audio.musicOn);
-    syncAudioUI();
-  });
+  $('sfx-volume').addEventListener('input', e => { audio.setSfxVolume(e.target.value); storage.writeRaw('sfxVolume', audio.sfxVolume); syncAudioUI(); });
+  $('music-volume').addEventListener('input', e => { audio.setMusicVolume(e.target.value); storage.writeRaw('musicVolume', audio.musicVolume); syncAudioUI(); });
+  $('music').addEventListener('click', () => { audio.setMusic(!audio.musicOn); storage.writeRaw('music', audio.musicOn); syncAudioUI(); });
 
-  // ====== Main Animation Loop ======
+  // ====== Main Loop ======
   function frame(time) {
     if (!lastFrame) lastFrame = time;
     const rawDelta = Math.min(48, Math.max(0, time - lastFrame));
@@ -1551,18 +1934,15 @@ import { SynthAudioEngine } from './core/audio.js';
     if (!fpsSince) fpsSince = time;
     if (time - fpsSince >= 500) {
       currentFps = Math.round((fpsFrames * 1000) / (time - fpsSince));
-      fpsFrames = 0;
-      fpsSince = time;
+      fpsFrames = 0; fpsSince = time;
     }
 
     if (screen === 'game' && !settingsOpen && !confirmRestartOpen && !document.hidden) {
       feedbackTime += rawDelta;
 
-      // Decay squash
       for (const b of pieces()) {
         if (b.plugin.squash > 0.002) b.plugin.squash *= 0.84;
         else b.plugin.squash = 0;
-        // Clamp runaway velocity (anti-tunneling)
         const maxSpd = session.mode === 'tilt' ? 16 : 22;
         if (b.speed > maxSpd) {
           const factor = maxSpd / b.speed;
@@ -1570,14 +1950,12 @@ import { SynthAudioEngine } from './core/audio.js';
         }
       }
 
-      // Smooth held piece follow
       const prevHeldX = heldX;
       heldX += (aim - heldX) * Math.min(1, rawDelta * 0.025);
       heldSway = (heldX - prevHeldX) * 0.8;
 
-      // Shake decay
       if (feedbackTime < shakeUntil && !reducedMotion) {
-        const mag = shakePower * ((shakeUntil - feedbackTime) / 170);
+        const mag = shakePower * ((shakeUntil - feedbackTime) / 260);
         shakeX = (Math.random() - 0.5) * 2 * mag;
         shakeY = (Math.random() - 0.5) * 2 * mag;
       } else {
@@ -1585,16 +1963,13 @@ import { SynthAudioEngine } from './core/audio.js';
       }
 
       if (feedbackTime - cpuFlashAt > 750) $('cpu-flash').hidden = true;
-
       if (toastShowing) {
         toastElapsed += rawDelta;
         if (toastElapsed > 3600) dismissUnlock();
       }
 
       const tickRes = session.tick(rawDelta, feedbackTime);
-      if (tickRes.overclockEnded || session.overclockActive) {
-        updateOverclockUI();
-      }
+      if (tickRes.overclockEnded || session.overclockActive) updateOverclockUI();
       if (tickRes.comboEnded) audio.intensifyMusic(0);
 
       if (clearing) {
@@ -1613,9 +1988,7 @@ import { SynthAudioEngine } from './core/audio.js';
           checkDanger();
           if (challengeStepCheckAt !== null && now() >= challengeStepCheckAt) {
             challengeStepCheckAt = null;
-            if (session.checkChallengeStepsExhausted()) {
-              finishRound();
-            }
+            if (session.checkChallengeStepsExhausted()) finishRound();
           }
         }
       }
@@ -1635,12 +2008,13 @@ import { SynthAudioEngine } from './core/audio.js';
     requestAnimationFrame(frame);
   }
 
-  // ====== Init Title Artwork & Boot ======
+  // ====== Boot ======
   $('title-cpu').replaceChildren(makeComponentEl(10));
   $('title-mcu').replaceChildren(makeComponentEl(8));
   $('title-bjt').replaceChildren(makeComponentEl(5));
   $('title-cap').replaceChildren(makeComponentEl(2));
 
+  applySkin(currentSkinId);
   syncAudioUI();
   renderDesktopInspector(Math.max(...unlocked));
   resize();
@@ -1658,50 +2032,54 @@ import { SynthAudioEngine } from './core/audio.js';
     needsRender = true;
   });
 
-  // Expose debug & test hook
   window.__game = {
-    spawn(level, x, y) { const b = spawn(level, x, y); return { level: b.plugin.level, x: b.position.x, y: b.position.y }; },
+    spawn(level, x, y, variant = 'normal') {
+      const b = spawn(level, x, y, false, variant);
+      return { level: b.plugin.level, variant: b.plugin.variant, x: b.position.x, y: b.position.y };
+    },
     drop,
     start,
     startChallenge,
+    activateTool,
+    applySkin,
     openDex,
-    closeDex,
     openChallenges,
-    closeChallenges,
+    openAchievements,
+    closeSubScreen,
     clearScreen,
-    setClearCharge,
     toggleMute,
-    openSettings,
-    closeSettings,
+    exportReportCard: buildReportCardDataUrl,
     forceGameOver() { session.triggerOverflow(); finishRound(); },
     reset() { resetRound(session.mode, selectedChallengeId); },
-    dismissUnlock,
     fps() { return currentFps; },
     state() {
       return {
         score: session.score,
         best: session.mode === 'tilt' ? bests.tilt : bests.normal,
         mode: session.mode,
+        skin: currentSkinId,
+        dailyDate: session.dailyDate,
+        dailySeed: session.dailyRng ? session.dailyRng.seedCode : null,
+        labEnergy: session.labEnergy,
+        activeTool: session.activeTool,
+        goldMerges: session.goldMerges,
+        coldRepairs: session.coldRepairs,
+        achievements: [...unlockedAchievements],
         challengeId: session.challenge ? session.challenge.id : null,
         stepsUsed: session.stepsUsed,
-        maxSteps: session.challenge ? session.challenge.maxSteps : null,
-        challengeProgress: { ...session.challengeProgress },
         overclockCharge: session.overclockCharge,
         overclockActive: session.overclockActive,
         width,
         height,
-        bodies: pieces().map(b => ({ level: b.plugin.level, x: b.position.x, y: b.position.y, radius: radiusOf(b.plugin.level) })),
+        bodies: pieces().map(b => ({ level: b.plugin.level, variant: b.plugin.variant, x: b.position.x, y: b.position.y })),
         over: session.over,
         outcome: session.outcome,
         screen,
         unlockedCount: unlocked.size,
         muted: audio.muted,
-        settingsOpen,
-        confirmRestartOpen,
         combo: session.combo,
         maxCombo: session.maxCombo,
         merges: session.merges,
-        clearReady: session.isClearReady(),
         topLevel: session.highest
       };
     }
