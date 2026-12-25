@@ -37,6 +37,7 @@ import {
 
 import { SynthAudioEngine } from './core/audio.js';
 import { generateReportCardDataUrl } from './ui/report-card.js';
+import { iconSvg, mountIcons, ACHIEVEMENT_ICONS } from './ui/icons.js';
 
 (() => {
   'use strict';
@@ -51,6 +52,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
   const bgCanvas = $('background-parts');
   const dustCanvas = $('dust');
   const pcbCanvas = $('pcb-bg');
+  const cpuFlashEl = $('cpu-flash');
 
   const ctx = canvas.getContext('2d');
   const fxCtx = effectsCanvas.getContext('2d');
@@ -160,12 +162,19 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
 
     if (variant === 'gold') {
       c.save();
-      c.strokeStyle = '#ffd97d';
-      c.shadowColor = '#f5cd8c';
-      c.shadowBlur = 12;
-      c.lineWidth = 2.4;
+      // 预绘光晕替代 shadowBlur：外圈宽而淡 + 中圈 + 清晰描边
       c.beginPath();
       c.arc(0, 0, r + 2.5, 0, Math.PI * 2);
+      c.strokeStyle = '#f5cd8c';
+      c.globalAlpha = alpha * 0.16;
+      c.lineWidth = 7.5;
+      c.stroke();
+      c.globalAlpha = alpha * 0.32;
+      c.lineWidth = 4.6;
+      c.stroke();
+      c.globalAlpha = alpha;
+      c.strokeStyle = '#ffd97d';
+      c.lineWidth = 2.4;
       c.stroke();
       c.restore();
     } else if (variant === 'cold') {
@@ -355,26 +364,67 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
     if (pcbPulses.length > 18) pcbPulses.shift();
   }
 
-  function renderPcbBg(dt) {
-    const w = pcbCanvas.width / dpr;
-    const h = pcbCanvas.height / dpr;
+  // 背景装饰层固定 1x 像素密度：纯装饰无需 2x 高分屏重绘
+  const BG_DPR = 1;
+  const pcbStaticCanvas = document.createElement('canvas');
+  const pcbStaticCtx = pcbStaticCanvas.getContext('2d');
+  let pcbStaticKey = '';
+  const pulseGlowSprites = new Map();
+
+  function pulseGlowSprite(color) {
+    let sprite = pulseGlowSprites.get(color);
+    if (sprite) return sprite;
+    const size = 32;
+    sprite = document.createElement('canvas');
+    sprite.width = size;
+    sprite.height = size;
+    const g = sprite.getContext('2d');
+    const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, color);
+    grad.addColorStop(0.2, color + 'b0');
+    grad.addColorStop(0.5, color + '40');
+    grad.addColorStop(1, color + '00');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+    pulseGlowSprites.set(color, sprite);
+    return sprite;
+  }
+
+  // 静态 PCB 走线与过孔焊盘只在尺寸 / 皮肤 / 超频状态变化时烘焙一次
+  function bakePcbStatic(w, h) {
     const skin = getSkin(currentSkinId);
-    pcbCtx.save();
-    pcbCtx.scale(dpr, dpr);
-    pcbCtx.clearRect(0, 0, w, h);
-
-    pcbCtx.lineWidth = 1.1;
-    pcbCtx.strokeStyle = session.overclockActive ? skin.overclockTraceColor : skin.traceColor;
+    pcbStaticCanvas.width = Math.max(1, Math.round(w * BG_DPR));
+    pcbStaticCanvas.height = Math.max(1, Math.round(h * BG_DPR));
+    const c = pcbStaticCtx;
+    c.setTransform(BG_DPR, 0, 0, BG_DPR, 0, 0);
+    c.clearRect(0, 0, w, h);
+    c.lineWidth = 1.1;
+    c.strokeStyle = session.overclockActive ? skin.overclockTraceColor : skin.traceColor;
     for (const tr of pcbTraces) {
-      pcbCtx.beginPath();
-      tr.pts.forEach(([x, y], idx) => idx === 0 ? pcbCtx.moveTo(x, y) : pcbCtx.lineTo(x, y));
-      pcbCtx.stroke();
+      c.beginPath();
+      tr.pts.forEach(([x, y], idx) => idx === 0 ? c.moveTo(x, y) : c.lineTo(x, y));
+      c.stroke();
       const [ex, ey] = tr.pts[tr.pts.length - 1];
-      pcbCtx.beginPath();
-      pcbCtx.arc(ex, ey, 2.5, 0, Math.PI * 2);
-      pcbCtx.stroke();
+      c.beginPath();
+      c.arc(ex, ey, 2.5, 0, Math.PI * 2);
+      c.stroke();
     }
+    pcbStaticKey = pcbStaticCanvas.width + 'x' + pcbStaticCanvas.height + '|' + w + 'x' + h + '|' + skin.id + '|' + (session.overclockActive ? 1 : 0);
+  }
 
+  function renderPcbBg(dt) {
+    const w = pcbCanvas.width / BG_DPR;
+    const h = pcbCanvas.height / BG_DPR;
+    const key = pcbCanvas.width + 'x' + pcbCanvas.height + '|' + w + 'x' + h + '|' + getSkin(currentSkinId).id + '|' + (session.overclockActive ? 1 : 0);
+    if (key !== pcbStaticKey) bakePcbStatic(w, h);
+
+    pcbCtx.setTransform(1, 0, 0, 1, 0, 0);
+    pcbCtx.clearRect(0, 0, pcbCanvas.width, pcbCanvas.height);
+    pcbCtx.drawImage(pcbStaticCanvas, 0, 0);
+
+    if (!pcbPulses.length) return;
+    pcbCtx.save();
+    pcbCtx.scale(BG_DPR, BG_DPR);
     for (let i = pcbPulses.length - 1; i >= 0; i--) {
       const p = pcbPulses[i];
       p.t += dt * p.speed;
@@ -385,13 +435,14 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
       const f = segF - si;
       const x = pts[si][0] + (pts[si + 1][0] - pts[si][0]) * f;
       const y = pts[si][1] + (pts[si + 1][1] - pts[si][1]) * f;
+      // 预绘径向光晕精灵替代每帧 shadowBlur = 10
+      pcbCtx.globalAlpha = 0.85;
+      pcbCtx.drawImage(pulseGlowSprite(p.color), x - 8, y - 8, 16, 16);
+      pcbCtx.globalAlpha = 1;
       pcbCtx.beginPath();
       pcbCtx.fillStyle = p.color;
-      pcbCtx.shadowColor = p.color;
-      pcbCtx.shadowBlur = 10;
       pcbCtx.arc(x, y, 2.6, 0, Math.PI * 2);
       pcbCtx.fill();
-      pcbCtx.shadowBlur = 0;
     }
     pcbCtx.restore();
   }
@@ -404,10 +455,10 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
   }));
 
   function renderDust(time) {
-    const w = dustCanvas.width / dpr;
-    const h = dustCanvas.height / dpr;
+    const w = dustCanvas.width / BG_DPR;
+    const h = dustCanvas.height / BG_DPR;
     dustCtx.save();
-    dustCtx.scale(dpr, dpr);
+    dustCtx.scale(BG_DPR, BG_DPR);
     dustCtx.clearRect(0, 0, w, h);
     const skin = getSkin(currentSkinId);
     dustCtx.fillStyle = session.overclockActive ? skin.cyan + '38' : skin.accent + '2e';
@@ -432,9 +483,9 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
     bgCtx.restore();
   }
 
-  function sizeCanvas(el, w, h) {
-    el.width = Math.max(1, Math.round(w * dpr));
-    el.height = Math.max(1, Math.round(h * dpr));
+  function sizeCanvas(el, w, h, ratio = dpr) {
+    el.width = Math.max(1, Math.round(w * ratio));
+    el.height = Math.max(1, Math.round(h * ratio));
   }
 
   function rebuildWalls() {
@@ -456,9 +507,9 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
     document.documentElement.style.setProperty('--u', u + 'px');
 
     sizeCanvas(bgCanvas, appRect.width, appRect.height);
-    sizeCanvas(dustCanvas, appRect.width, appRect.height);
+    sizeCanvas(dustCanvas, appRect.width, appRect.height, BG_DPR);
     sizeCanvas(effectsCanvas, appRect.width, appRect.height);
-    sizeCanvas(pcbCanvas, window.innerWidth, window.innerHeight);
+    sizeCanvas(pcbCanvas, window.innerWidth, window.innerHeight, BG_DPR);
     buildPcbTraces(window.innerWidth, window.innerHeight);
 
     const rect = board.getBoundingClientRect();
@@ -488,7 +539,17 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
       clampAim();
     }
     paintBackgroundParts();
+    cacheBoardOffset();
     needsRender = true;
+  }
+
+  // 棋盘相对 #app 的偏移只在布局变化时读取，避免特效层每帧 getBoundingClientRect 强制重排
+  let boardOffsetX = 0, boardOffsetY = 0;
+  function cacheBoardOffset() {
+    const bRect = board.getBoundingClientRect();
+    const aRect = app.getBoundingClientRect();
+    boardOffsetX = bRect.left - aRect.left + board.clientLeft;
+    boardOffsetY = bRect.top - aRect.top + board.clientTop;
   }
 
   // ====== UI Synchronization ======
@@ -504,7 +565,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
 
     const wbMute = $('wb-mute');
     if (wbMute) {
-      wbMute.textContent = audio.muted ? '音效：关' : '音效：开';
+      wbMute.innerHTML = '<span class="btn-ico">' + iconSvg(audio.muted ? 'soundOff' : 'soundOn') + '</span>' + (audio.muted ? '音效：关' : '音效：开');
       wbMute.setAttribute('aria-pressed', String(audio.muted));
     }
 
@@ -554,8 +615,8 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
     if (session.activeTool) {
       const tool = LAB_TOOLS[session.activeTool];
       $('tool-banner-text').textContent = session.activeTool === 'desolder'
-        ? '🎯 吸锡枪就绪：点击棋盘元件将其拆除'
-        : '⚡ 超频脉冲就绪：点击 Lv.1–7 元件强行 +1 级';
+        ? '吸锡枪就绪：点击棋盘元件将其拆除'
+        : '超频脉冲就绪：点击 Lv.1–7 元件强行 +1 级';
       banner.hidden = false;
       board.classList.add('targeting');
     } else {
@@ -706,15 +767,26 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
     syncToolDockUI();
   }
 
+  let lastOcPct = -1, lastOcLabel = '', lastOcActive = null;
+  const ocFillEl = $('oc-fill');
+  const ocLabelEl = $('oc-label');
   function updateOverclockUI() {
     const pct = Math.round(session.overclockCharge);
-    $('oc-fill').style.width = pct + '%';
-    document.body.classList.toggle('overclock-active', session.overclockActive);
-    if (session.overclockActive) {
-      const sec = (session.overclockRemainingMs / 1000).toFixed(1);
-      $('oc-label').textContent = `⚡ OVERCLOCK 1.5× · ${sec}s`;
-    } else {
-      $('oc-label').textContent = `OVERCLOCK ${pct}%`;
+    // 超频期间每帧调用：值没变就不写 DOM，避免无谓的样式失效与重排
+    if (pct !== lastOcPct) {
+      ocFillEl.style.width = pct + '%';
+      lastOcPct = pct;
+    }
+    if (session.overclockActive !== lastOcActive) {
+      document.body.classList.toggle('overclock-active', session.overclockActive);
+      lastOcActive = session.overclockActive;
+    }
+    const label = session.overclockActive
+      ? `OVERCLOCK 1.5× · ${(session.overclockRemainingMs / 1000).toFixed(1)}s`
+      : `OVERCLOCK ${pct}%`;
+    if (label !== lastOcLabel) {
+      ocLabelEl.textContent = label;
+      lastOcLabel = label;
     }
   }
 
@@ -779,7 +851,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
       const iconWrap = document.createElement('div');
       iconWrap.className = 'toast-disc component';
       iconWrap.style.fontSize = '22px';
-      iconWrap.textContent = item.ach.icon;
+      iconWrap.innerHTML = iconSvg(ACHIEVEMENT_ICONS[item.ach.id] || 'trophy');
       const body = document.createElement('div');
       body.className = 'toast-body';
       body.innerHTML = `
@@ -935,7 +1007,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
       card.className = 'ach-card' + (done ? ' unlocked' : '');
       card.innerHTML = `
         <div class="ach-head">
-          <span class="ach-icon">${done ? ach.icon : '🔒'}</span>
+          <span class="ach-icon">${done ? iconSvg(ACHIEVEMENT_ICONS[ach.id] || 'trophy') : iconSvg('lock')}</span>
           <h2>${ach.title}</h2>
         </div>
         <p>${ach.desc}</p>
@@ -1332,7 +1404,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
       haptic(res.targetLevel < 5 ? 8 + res.targetLevel * 2 : [12, 22, 10]);
 
       const compName = level === MAX_LEVEL ? 'CPU ×2' : getComponent(res.targetLevel).name;
-      const fxLabel = isGold ? `✨沉金 2× ${compName}` : compName;
+      const fxLabel = isGold ? `沉金 2× ${compName}` : compName;
       addMergeFX(x, y, res.targetLevel, res.points, fxLabel, isGold);
 
       if (res.combo >= 2 || res.overclockTriggered || isGold) {
@@ -1340,7 +1412,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
           x,
           y: Math.max(30 * scale, y - radiusOf(res.targetLevel) - 42 * scale),
           born: feedbackTime,
-          text: res.overclockTriggered ? '⚡ OVERCLOCK 1.5×' : isGold ? '✨ ENIG GOLD 2×' : `COMBO ×${res.combo}`,
+          text: res.overclockTriggered ? 'OVERCLOCK 1.5×' : isGold ? 'ENIG GOLD 2×' : `COMBO ×${res.combo}`,
           cyan: res.overclockTriggered || session.overclockActive
         };
       }
@@ -1506,7 +1578,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
         starsEl.hidden = false;
         starsEl.innerHTML = renderStarString(session.starsEarned);
         knowledgeEl.hidden = false;
-        knowledgeEl.textContent = `💡 工程原理：${ch.knowledge}`;
+        knowledgeEl.textContent = `工程原理：${ch.knowledge}`;
 
         const prev = challengeRecords[ch.id] || { stars: 0, bestSteps: null, bestScore: 0, cleared: false };
         challengeRecords[ch.id] = {
@@ -1526,7 +1598,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
         overSub.textContent = `${ch.code} ${ch.title} · 未能在 ${ch.maxSteps} 步内完成目标`;
         starsEl.hidden = true;
         knowledgeEl.hidden = false;
-        knowledgeEl.textContent = `💡 通关提示：${ch.tip}`;
+        knowledgeEl.textContent = `通关提示：${ch.tip}`;
         nextChBtn.hidden = true;
         audio.play('over');
       }
@@ -1708,9 +1780,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
     fxCtx.scale(dpr, dpr);
     fxCtx.clearRect(0, 0, appW, appH);
 
-    const bRect = board.getBoundingClientRect();
-    const aRect = app.getBoundingClientRect();
-    fxCtx.translate(bRect.left - aRect.left + board.clientLeft, bRect.top - aRect.top + board.clientTop);
+    fxCtx.translate(boardOffsetX, boardOffsetY);
 
     for (let i = effects.length - 1; i >= 0; i--) {
       const e = effects[i];
@@ -1742,11 +1812,18 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
       fxCtx.save();
       fxCtx.globalAlpha = 1 - t;
       fxCtx.strokeStyle = a.color;
-      fxCtx.shadowColor = a.color;
-      fxCtx.shadowBlur = 8;
-      fxCtx.lineWidth = 1.8 * (1 - t * 0.5);
       fxCtx.beginPath();
       a.pts.forEach(([px, py], idx) => idx === 0 ? fxCtx.moveTo(px, py) : fxCtx.lineTo(px, py));
+      // 双层半透明宽描边替代 shadowBlur = 8 的电弧辉光
+      const arcAlpha = fxCtx.globalAlpha;
+      fxCtx.globalAlpha = arcAlpha * 0.18;
+      fxCtx.lineWidth = 6.5 * (1 - t * 0.5);
+      fxCtx.stroke();
+      fxCtx.globalAlpha = arcAlpha * 0.34;
+      fxCtx.lineWidth = 3.6 * (1 - t * 0.5);
+      fxCtx.stroke();
+      fxCtx.globalAlpha = arcAlpha;
+      fxCtx.lineWidth = 1.8 * (1 - t * 0.5);
       fxCtx.stroke();
       fxCtx.restore();
     }
@@ -1772,10 +1849,21 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
         fxCtx.globalAlpha = 1 - t ** 2;
         fxCtx.font = `700 ${Math.round(15 * scale)}px "Geist Mono", sans-serif`;
         fxCtx.textAlign = 'center';
+        const comboX = clamp(comboLabel.x, 76, width - 76);
+        const comboY = comboLabel.y - t * 24 * scale;
+        // 柔和描边光晕替代 shadowBlur = 10
+        const comboAlpha = fxCtx.globalAlpha;
+        fxCtx.lineJoin = 'round';
+        fxCtx.strokeStyle = comboLabel.cyan ? '#58c4dc' : '#e5b878';
+        fxCtx.globalAlpha = comboAlpha * 0.16;
+        fxCtx.lineWidth = 7;
+        fxCtx.strokeText(comboLabel.text, comboX, comboY);
+        fxCtx.globalAlpha = comboAlpha * 0.3;
+        fxCtx.lineWidth = 3.5;
+        fxCtx.strokeText(comboLabel.text, comboX, comboY);
+        fxCtx.globalAlpha = comboAlpha;
         fxCtx.fillStyle = comboLabel.cyan ? '#7de8ff' : '#f5cd8c';
-        fxCtx.shadowColor = comboLabel.cyan ? '#58c4dc' : '#e5b878';
-        fxCtx.shadowBlur = 10;
-        fxCtx.fillText(comboLabel.text, clamp(comboLabel.x, 76, width - 76), comboLabel.y - t * 24 * scale);
+        fxCtx.fillText(comboLabel.text, comboX, comboY);
         fxCtx.restore();
       }
     }
@@ -1962,7 +2050,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
         shakeX = shakeY = 0;
       }
 
-      if (feedbackTime - cpuFlashAt > 750) $('cpu-flash').hidden = true;
+      if (feedbackTime - cpuFlashAt > 750 && !cpuFlashEl.hidden) cpuFlashEl.hidden = true;
       if (toastShowing) {
         toastElapsed += rawDelta;
         if (toastElapsed > 3600) dismissUnlock();
@@ -2014,6 +2102,7 @@ import { generateReportCardDataUrl } from './ui/report-card.js';
   $('title-bjt').replaceChildren(makeComponentEl(5));
   $('title-cap').replaceChildren(makeComponentEl(2));
 
+  mountIcons();
   applySkin(currentSkinId);
   syncAudioUI();
   renderDesktopInspector(Math.max(...unlocked));

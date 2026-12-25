@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#141518">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="description" content="从一颗电阻，到一枚 CPU。元件合成 3.0 终极实验室版：主动实验室道具、沉金/虚焊变异、每日种子实验赛、12 枚工程成就与 3 套 PCB 基板皮肤。">
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23121417%22/%3E%3Crect%20x%3D%224.5%22%20y%3D%224.5%22%20width%3D%2255%22%20height%3D%2255%22%20rx%3D%2212%22%20fill%3D%22%231a1b1f%22%20stroke%3D%22%23e5b878%22%20stroke-width%3D%222%22/%3E%3Cg%20fill%3D%22%23d4a664%22%3E%3Crect%20x%3D%2218%22%20y%3D%2211%22%20width%3D%224%22%20height%3D%227%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2230%22%20y%3D%2211%22%20width%3D%224%22%20height%3D%227%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2242%22%20y%3D%2211%22%20width%3D%224%22%20height%3D%227%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2218%22%20y%3D%2246%22%20width%3D%224%22%20height%3D%227%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2230%22%20y%3D%2246%22%20width%3D%224%22%20height%3D%227%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2242%22%20y%3D%2246%22%20width%3D%224%22%20height%3D%227%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2211%22%20y%3D%2218%22%20width%3D%227%22%20height%3D%224%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2211%22%20y%3D%2230%22%20width%3D%227%22%20height%3D%224%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2211%22%20y%3D%2242%22%20width%3D%227%22%20height%3D%224%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2246%22%20y%3D%2218%22%20width%3D%227%22%20height%3D%224%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2246%22%20y%3D%2230%22%20width%3D%227%22%20height%3D%224%22%20rx%3D%221%22/%3E%3Crect%20x%3D%2246%22%20y%3D%2242%22%20width%3D%227%22%20height%3D%224%22%20rx%3D%221%22/%3E%3C/g%3E%3Crect%20x%3D%2219%22%20y%3D%2219%22%20width%3D%2226%22%20height%3D%2226%22%20rx%3D%224%22%20fill%3D%22%2326231f%22%20stroke%3D%22%23f5cd8c%22%20stroke-width%3D%221.8%22/%3E%3Crect%20x%3D%2226%22%20y%3D%2226%22%20width%3D%2212%22%20height%3D%2212%22%20rx%3D%222%22%20fill%3D%22none%22%20stroke%3D%22%2358c4dc%22%20stroke-width%3D%221.6%22/%3E%3Ccircle%20cx%3D%2232%22%20cy%3D%2232%22%20r%3D%222.2%22%20fill%3D%22%23e5b878%22/%3E%3Ccircle%20cx%3D%2213.5%22%20cy%3D%2213.5%22%20r%3D%222.1%22%20fill%3D%22none%22%20stroke%3D%22%23e5b878%22%20stroke-width%3D%221.3%22/%3E%3Ccircle%20cx%3D%2250.5%22%20cy%3D%2250.5%22%20r%3D%222.1%22%20fill%3D%22none%22%20stroke%3D%22%2358c4dc%22%20stroke-width%3D%221.3%22/%3E%3C/svg%3E">
   <title>元件合成 3.0 · 终极实验室</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="vendor/matter.min.js"></script>
@@ -30,19 +30,19 @@
       <section class="wb-card">
         <div class="wb-card-title">实验模式</div>
         <div class="wb-mode-tabs" role="tablist" aria-label="切换游戏模式">
-          <button id="wb-mode-normal" class="wb-tab active" role="tab" aria-selected="true">经典无尽</button>
-          <button id="wb-mode-challenge" class="wb-tab" role="tab" aria-selected="false">电路挑战</button>
-          <button id="wb-mode-daily" class="wb-tab" role="tab" aria-selected="false">每日实验赛</button>
-          <button id="wb-mode-tilt" class="wb-tab" role="tab" aria-selected="false">摇摆体感</button>
+          <button id="wb-mode-normal" class="wb-tab active" role="tab" aria-selected="true"><span class="tab-ico" data-icon="classic"></span>经典无尽</button>
+          <button id="wb-mode-challenge" class="wb-tab" role="tab" aria-selected="false"><span class="tab-ico" data-icon="challenge"></span>电路挑战</button>
+          <button id="wb-mode-daily" class="wb-tab" role="tab" aria-selected="false"><span class="tab-ico" data-icon="daily"></span>每日实验赛</button>
+          <button id="wb-mode-tilt" class="wb-tab" role="tab" aria-selected="false"><span class="tab-ico" data-icon="tilt"></span>摇摆体感</button>
         </div>
       </section>
 
       <section class="wb-card">
         <div class="wb-card-title">PCB 基板皮肤</div>
         <div class="wb-skin-tabs" role="radiogroup" aria-label="选择 PCB 基板皮肤">
-          <button class="wb-skin-btn active" data-skin-pick="enig">沉金黑</button>
-          <button class="wb-skin-btn" data-skin-pick="green">阻焊绿</button>
-          <button class="wb-skin-btn" data-skin-pick="tek">荧光蓝</button>
+          <button class="wb-skin-btn active" data-skin-pick="enig"><i class="skin-dot enig" aria-hidden="true"></i>沉金黑</button>
+          <button class="wb-skin-btn" data-skin-pick="green"><i class="skin-dot green" aria-hidden="true"></i>阻焊绿</button>
+          <button class="wb-skin-btn" data-skin-pick="tek"><i class="skin-dot tek" aria-hidden="true"></i>荧光蓝</button>
         </div>
       </section>
 
@@ -83,12 +83,12 @@
       <section class="wb-card wb-actions-card">
         <div class="wb-card-title">实验室工具</div>
         <div class="wb-btn-grid">
-          <button id="wb-open-dex" class="button secondary wb-btn">元件图鉴</button>
-          <button id="wb-open-ach" class="button secondary wb-btn">成就 <span id="wb-ach-count" class="number">0/12</span></button>
-          <button id="wb-export-png" class="button secondary wb-btn">导出战绩 PNG</button>
-          <button id="wb-mute" class="button secondary wb-btn" aria-pressed="false">音效：开</button>
-          <button id="wb-restart" class="button secondary wb-btn">重开本局</button>
-          <button id="wb-home" class="button secondary wb-btn">返回主页</button>
+          <button id="wb-open-dex" class="button secondary wb-btn"><span class="btn-ico" data-icon="dex"></span>元件图鉴</button>
+          <button id="wb-open-ach" class="button secondary wb-btn"><span class="btn-ico" data-icon="trophy"></span>成就 <span id="wb-ach-count" class="number">0/12</span></button>
+          <button id="wb-export-png" class="button secondary wb-btn"><span class="btn-ico" data-icon="export"></span>导出战绩 PNG</button>
+          <button id="wb-mute" class="button secondary wb-btn" aria-pressed="false"><span class="btn-ico" data-icon="soundOn"></span>音效：开</button>
+          <button id="wb-restart" class="button secondary wb-btn"><span class="btn-ico" data-icon="restart"></span>重开本局</button>
+          <button id="wb-home" class="button secondary wb-btn"><span class="btn-ico" data-icon="home"></span>返回主页</button>
         </div>
       </section>
     </aside>
@@ -150,19 +150,19 @@
           </div>
           <div class="tools">
             <button id="open-ach" class="button secondary icon-button" aria-label="工程成就徽章" title="工程成就徽章">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8m-4-4v4m-5-9a5 5 0 0 0 10 0V4H7v8Zm10-6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3"/></svg>
+              <span data-icon="trophy"></span>
             </button>
             <button id="open-dex" class="button secondary icon-button" aria-label="元件图鉴" title="元件图鉴">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-3-2-7-2-10-1v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-3-1-7-1-10 1Zm0 0v15M5 8h4M5 12h4m6-4h4m-4 4h4"/></svg>
+              <span data-icon="dex"></span>
             </button>
             <button id="mute" class="button secondary icon-button" aria-label="关闭音效" aria-pressed="false" title="关闭音效">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 6 8H3v8h3l5 4Z"/><g class="sound-on"><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></g><g class="sound-off"><path d="m16 9 6 6m0-6-6 6"/></g></svg>
+              <span class="sound-on" data-icon="soundOn"></span><span class="sound-off" data-icon="soundOff"></span>
             </button>
             <button id="open-settings" class="button secondary icon-button" aria-label="设置与皮肤" aria-haspopup="dialog" aria-controls="settings-screen" aria-expanded="false" title="设置与皮肤">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v5m0 4v9M12 3v10m0 4v4M20 3v2m0 4v12M1 8h6m2 9h6m2-12h6"/></svg>
+              <span data-icon="settings"></span>
             </button>
             <button id="btn-restart-hud" class="button secondary icon-button" aria-label="重新开始" title="重新开始">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>
+              <span data-icon="restart"></span>
             </button>
           </div>
         </header>
@@ -210,7 +210,7 @@
         <div id="board" tabindex="0" role="application" aria-label="左右拖动瞄准，松手落下元件。也可使用左右方向键和空格。">
           <canvas id="canvas" aria-label="元件合成游戏区域"></canvas>
           <div id="tool-banner" role="status" hidden>
-            <span id="tool-banner-text">🎯 点击棋盘元件</span>
+            <span id="tool-banner-text">点击棋盘元件</span>
             <button id="tool-banner-cancel" class="tool-cancel-btn">取消</button>
           </div>
           <div id="danger-line">
@@ -226,26 +226,26 @@
         <!-- 实验室 4 大主动道具栏 -->
         <div id="tool-dock" aria-label="实验室主动道具">
           <div class="energy-pill" title="实验室能量（合成自动充能，沉金件额外+20）">
-            <span class="energy-bolt">⚡</span>
+            <span class="energy-bolt" data-icon="energy"></span>
             <strong id="lab-energy" class="number">60</strong>
           </div>
           <button id="tool-swap" class="tool-btn" data-tool="swap" title="探针换序：互换当前与下一个元件（消耗 15 能量）">
-            <span class="tool-name">换序</span><span class="tool-cost number">15</span>
+            <span class="tool-ico" data-icon="swap"></span><span class="tool-name">换序</span><span class="tool-cost number">15</span>
           </button>
           <button id="tool-desolder" class="tool-btn" data-tool="desolder" title="吸锡枪：点击拆除棋盘任意元件（消耗 30 能量）">
-            <span class="tool-name">吸锡</span><span class="tool-cost number">30</span>
+            <span class="tool-ico" data-icon="desolder"></span><span class="tool-name">吸锡</span><span class="tool-cost number">30</span>
           </button>
           <button id="tool-degauss" class="tool-btn" data-tool="degauss" title="消磁震盘：电磁微震摇松卡死元件堆（消耗 35 能量）">
-            <span class="tool-name">震盘</span><span class="tool-cost number">35</span>
+            <span class="tool-ico" data-icon="degauss"></span><span class="tool-name">震盘</span><span class="tool-cost number">35</span>
           </button>
           <button id="tool-boost" class="tool-btn" data-tool="boost" title="超频脉冲：强行升级 Lv.1–7 元件 +1 级（消耗 45 能量）">
-            <span class="tool-name">超频</span><span class="tool-cost number">45</span>
+            <span class="tool-ico" data-icon="boost"></span><span class="tool-name">超频</span><span class="tool-cost number">45</span>
           </button>
         </div>
 
         <footer class="footer">
           <button id="clear-screen" class="clear-button" disabled aria-label="清屏，已充能，棋盘为空" aria-describedby="clear-status">
-            <span class="charge-ring" aria-hidden="true"><svg viewBox="0 0 44 44"><circle class="charge-track" cx="22" cy="22" r="19"/><circle id="clear-ring" class="charge-fill" cx="22" cy="22" r="19" pathLength="1"/></svg><span>✧</span></span>
+            <span class="charge-ring" aria-hidden="true"><svg viewBox="0 0 44 44"><circle class="charge-track" cx="22" cy="22" r="19"/><circle id="clear-ring" class="charge-fill" cx="22" cy="22" r="19" pathLength="1"/></svg><span class="charge-spark" data-icon="spark"></span></span>
             <span class="clear-copy"><span>清屏</span><span id="clear-status">已充能</span></span>
           </button>
           <div class="footer-progress">
@@ -287,7 +287,7 @@
         </header>
         <div class="ach-toolbar">
           <p class="challenge-intro">记录你在实验室中的每一次高光时刻。</p>
-          <button id="ach-export-png" class="button challenge-cta ch-play-btn">导出战绩卡 PNG</button>
+          <button id="ach-export-png" class="button challenge-cta ch-play-btn"><span class="btn-ico" data-icon="export"></span>导出战绩卡 PNG</button>
         </div>
         <div id="ach-grid" class="ach-grid"></div>
       </section>
@@ -299,16 +299,16 @@
         <section class="modal glass settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
           <header class="settings-header">
             <h1 id="settings-title">实验室设置</h1>
-            <button id="close-settings" class="button secondary icon-button" aria-label="关闭设置" title="关闭设置">✕</button>
+            <button id="close-settings" class="button secondary icon-button" aria-label="关闭设置" title="关闭设置"><span data-icon="close"></span></button>
           </header>
           <div class="audio-setting">
             <div class="audio-setting-heading">
               <label>PCB 基板皮肤</label>
             </div>
             <div class="wb-skin-tabs" role="radiogroup" aria-label="切换 PCB 皮肤">
-              <button class="wb-skin-btn active" data-skin-pick="enig">沉金黑</button>
-              <button class="wb-skin-btn" data-skin-pick="green">阻焊绿</button>
-              <button class="wb-skin-btn" data-skin-pick="tek">荧光蓝</button>
+              <button class="wb-skin-btn active" data-skin-pick="enig"><i class="skin-dot enig" aria-hidden="true"></i>沉金黑</button>
+              <button class="wb-skin-btn" data-skin-pick="green"><i class="skin-dot green" aria-hidden="true"></i>阻焊绿</button>
+              <button class="wb-skin-btn" data-skin-pick="tek"><i class="skin-dot tek" aria-hidden="true"></i>荧光蓝</button>
             </div>
           </div>
           <div class="audio-setting">
@@ -364,7 +364,7 @@
             <button id="next-challenge" class="button challenge-cta" hidden>下一关实验</button>
             <button id="restart" class="button primary">再来一局</button>
             <div class="confirm-actions">
-              <button id="over-export-png" class="button secondary">导出战绩 PNG</button>
+              <button id="over-export-png" class="button secondary"><span class="btn-ico" data-icon="export"></span>导出战绩 PNG</button>
               <button id="over-dex" class="button secondary">元件图鉴</button>
             </div>
           </div>
