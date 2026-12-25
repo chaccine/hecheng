@@ -40,12 +40,14 @@ const baseUrl = `http://127.0.0.1:${port}/`;
 const browser = await chromium.launch({
   executablePath: '/usr/bin/google-chrome',
   headless: true,
-  args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage']
+  args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--disable-extensions']
 });
 
 async function runProfile(name, viewport, shotPath, finalSkin) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
   const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+
   const consoleErrors = [];
   const pageErrors = [];
   const failedRequests = [];
@@ -54,7 +56,7 @@ async function runProfile(name, viewport, shotPath, finalSkin) {
   page.on('pageerror', err => pageErrors.push(String(err)));
   page.on('response', res => { if (res.status() >= 400) failedRequests.push(`${res.status()} ${res.url()}`); });
 
-  await page.goto(baseUrl, { waitUntil: 'networkidle' });
+  await page.goto(baseUrl, { waitUntil: 'load' });
   await page.waitForTimeout(300);
 
   const checkOverflow = async (label) => {
@@ -70,76 +72,70 @@ async function runProfile(name, viewport, shotPath, finalSkin) {
 
   const ovTitle = await checkOverflow('title');
 
-  // Open Achievements wall from title & check overflow
+  // Achievements wall
   await page.click('#title-ach');
-  await page.waitForTimeout(180);
+  await page.waitForTimeout(150);
   const ovAch = await checkOverflow('achievements');
   await page.click('#ach-back');
-  await page.waitForTimeout(120);
+  await page.waitForTimeout(100);
 
-  // Open Dex drawer & check overflow
+  // Dex drawer
   await page.click('#title-dex');
-  await page.waitForTimeout(180);
+  await page.waitForTimeout(150);
   const ovDex = await checkOverflow('dex');
   await page.click('#back');
-  await page.waitForTimeout(120);
+  await page.waitForTimeout(100);
 
-  // Start Daily Lab Seed mode!
+  // Start Daily Lab Seed mode
   await page.click('#start-daily');
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(250);
   const dailyState = await page.evaluate(() => window.__game.state());
   if (dailyState.mode !== 'daily' || !dailyState.dailySeed) {
-    throw new Error(`[${name}] Daily mode failed to initialize`);
+    throw new Error(`[${name}] Daily mode failed`);
   }
 
-  // Test PCB skin switching (all 3 skins!)
-  await page.evaluate(() => {
+  // Switch all 3 PCB skins
+  await page.evaluate((sk) => {
     window.__game.applySkin('green');
     window.__game.applySkin('tek');
     window.__game.applySkin('enig');
-  });
-  await page.evaluate((sk) => window.__game.applySkin(sk), finalSkin);
-  const activeSkin = await page.evaluate(() => document.body.dataset.skin);
-  if (activeSkin !== finalSkin) throw new Error(`[${name}] Skin switch failed`);
+    window.__game.applySkin(sk);
+  }, finalSkin);
+  if (await page.evaluate(() => document.body.dataset.skin) !== finalSkin) {
+    throw new Error(`[${name}] Skin switch failed`);
+  }
 
-  // Test Swap tool (60 -> 45 energy)
+  // 1. Test Swap tool (60 -> 45)
   await page.click('#tool-swap');
-  await page.waitForTimeout(100);
-  const afterSwapEnergy = await page.evaluate(() => window.__game.state().labEnergy);
-  if (afterSwapEnergy !== 45) throw new Error(`[${name}] Swap energy expected 45, got ${afterSwapEnergy}`);
+  await page.waitForTimeout(80);
+  if (await page.evaluate(() => window.__game.state().labEnergy) !== 45) {
+    throw new Error(`[${name}] Swap energy mismatch`);
+  }
 
-  // Spawn an ENIG Gold Lv.2 + normal Lv.2 pair + nearby Cold Solder Lv.4 to test gold merge 2x + hot-air reflow!
+  // 2. Spawn ENIG Gold pair + nearby Cold Solder -> test 2x score + hot-air reflow!
   await page.evaluate(() => {
     const g = window.__game;
     const st = g.state();
-    g.spawn(2, st.width * 0.45, st.height * 0.78, 'gold');
-    g.spawn(2, st.width * 0.45 + 6, st.height * 0.70, 'normal');
-    g.spawn(4, st.width * 0.56, st.height * 0.80, 'cold');
+    g.spawn(2, st.width * 0.45, st.height * 0.80, 'gold');
+    g.spawn(2, st.width * 0.45 + 4, st.height * 0.72, 'normal');
+    g.spawn(4, st.width * 0.56, st.height * 0.82, 'cold');
     g.spawn(5, st.width * 0.24, st.height * 0.84, 'normal');
     g.spawn(1, st.width * 0.78, st.height * 0.84, 'normal');
   });
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(650);
 
   const afterMutated = await page.evaluate(() => window.__game.state());
   if (afterMutated.goldMerges < 1) throw new Error(`[${name}] ENIG Gold merge did not register`);
   if (afterMutated.coldRepairs < 1) throw new Error(`[${name}] Cold Solder reflow did not register`);
 
-  // Test Degauss tool
+  // 3. Test Degauss tool (energy ~89 -> 54)
   await page.click('#tool-degauss');
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(200);
 
-  // Refill energy via another gold merge, then test Desolder tool click on a spawned piece
-  await page.evaluate(() => {
-    const g = window.__game;
-    const st = g.state();
-    g.spawn(1, st.width * 0.3, st.height * 0.60, 'gold');
-    g.spawn(1, st.width * 0.3 + 4, st.height * 0.55, 'normal');
-  });
-  await page.waitForTimeout(500);
-
+  // 4. Test Desolder tool (energy ~54 >= 30)
   const beforeDesolder = await page.evaluate(() => window.__game.state().bodies.length);
   await page.click('#tool-desolder');
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(80);
   const targetPos = await page.evaluate(() => {
     const st = window.__game.state();
     const b = st.bodies[st.bodies.length - 1];
@@ -147,16 +143,16 @@ async function runProfile(name, viewport, shotPath, finalSkin) {
     return { x: rect.left + b.x, y: rect.top + b.y };
   });
   await page.mouse.click(targetPos.x, targetPos.y);
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(200);
   const afterDesolder = await page.evaluate(() => window.__game.state().bodies.length);
   if (afterDesolder >= beforeDesolder) throw new Error(`[${name}] Desolder tool did not remove body`);
 
-  // Spawn one fresh Gold + Cold showcase piece so screenshot vividly shows v3.0 visual mutations!
+  // Spawn fresh Gold + Cold showcase pieces for crisp screenshot
   await page.evaluate(() => {
     const g = window.__game;
     const st = g.state();
-    g.spawn(6, st.width * 0.32, st.height * 0.62, 'gold');
-    g.spawn(3, st.width * 0.72, st.height * 0.66, 'cold');
+    g.spawn(6, st.width * 0.34, st.height * 0.62, 'gold');
+    g.spawn(3, st.width * 0.70, st.height * 0.66, 'cold');
   });
   await page.waitForTimeout(550);
 
@@ -204,5 +200,7 @@ try {
   console.log(JSON.stringify({ ok: true, desktop, mobile }, null, 2));
 } finally {
   await browser.close();
-  server.closeAllConnections?.(); server.close(); process.exit(0);
+  server.closeAllConnections?.();
+  server.close();
+  process.exit(0);
 }
