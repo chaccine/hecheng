@@ -3,151 +3,308 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#29231e">
+  <meta name="theme-color" content="#141518">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="description" content="从一颗电阻，到一枚 CPU。元件合成 2.0。">
+  <meta name="description" content="从一颗电阻，到一枚 CPU。元件合成 2.0 电子工作台版：无尽经典、电路任务挑战与电子元件参数百科。">
   <link rel="icon" href="data:,">
-  <title>元件合成 2.0</title>
+  <title>元件合成 2.0 · 电子工作台</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="vendor/matter.min.js"></script>
   <script defer src="tilt.js"></script>
-  <script defer src="game.js"></script>
+  <script type="module" src="src/main.js"></script>
 </head>
 <body>
-  <main id="app" aria-label="元件合成">
-    <canvas id="background-parts" aria-hidden="true"></canvas>
-    <canvas id="dust" aria-hidden="true"></canvas>
+  <div id="workbench-shell">
+    <canvas id="pcb-bg" aria-hidden="true"></canvas>
 
-    <section id="title-screen" aria-label="元件合成，开始游戏">
-      <div id="title-art" aria-hidden="true">
-        <div id="title-cpu" class="title-part"></div>
-        <div id="title-mcu" class="title-part"></div>
-        <div id="title-bjt" class="title-part"></div>
-        <div id="title-cap" class="title-part"></div>
+    <!-- 桌面端左侧工作台控制面板 -->
+    <aside id="panel-left" class="wb-panel" aria-label="工作台控制台">
+      <div class="wb-brand">
+        <div class="wb-brand-badge">LAB v2.0</div>
+        <div class="wb-brand-title">元件合成</div>
+        <div class="wb-brand-sub">ELECTRONICS WORKBENCH</div>
       </div>
-      <div class="title-copy">
-        <h1>元件合成</h1>
-        <p class="label">从一颗电阻，到一枚 CPU</p>
-      </div>
-      <div class="title-actions">
-        <div class="mode-actions">
-          <button id="start" class="button primary">开始</button>
-          <button id="start-tilt" class="button secondary">摇摆模式</button>
-        </div>
-        <button id="title-dex" class="button secondary">元件图鉴 <span id="title-count" class="number">1/10</span></button>
-      </div>
-      <p class="title-best label">普通最高 <span id="title-best" class="number accent">0</span><br>摇摆最高 <span id="title-tilt-best" class="number accent">0</span></p>
-    </section>
 
-    <section id="game-screen" aria-label="合成游戏" hidden>
-      <header class="hud">
-        <div class="scores">
-          <div class="label">分数</div>
-          <div id="score" class="number score">0</div>
-          <div class="label best-label">最高 <span id="best" class="number accent">0</span></div>
-        </div>
-        <div class="next">
-          <div class="label">下一个</div>
-          <div id="next-piece" class="next-piece"></div>
-        </div>
-        <div class="tools">
-          <button id="mute" class="button secondary icon-button" aria-label="关闭音效" aria-pressed="false" title="关闭音效">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 6 8H3v8h3l5 4Z"/><g class="sound-on"><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></g><g class="sound-off"><path d="m16 9 6 6m0-6-6 6"/></g></svg>
-          </button>
-          <button id="open-settings" class="button secondary icon-button" aria-label="声音设置" aria-haspopup="dialog" aria-controls="settings-screen" aria-expanded="false" title="声音设置">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v5m0 4v9M12 3v10m0 4v4M20 3v2m0 4v12M1 8h6m2 9h6m2-12h6"/></svg>
-          </button>
-          <button id="open-dex" class="button secondary icon-button" aria-label="元件图鉴" title="元件图鉴">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-3-2-7-2-10-1v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-3-1-7-1-10 1Zm0 0v15M5 8h4M5 12h4m6-4h4m-4 4h4"/></svg>
-          </button>
-        </div>
-      </header>
-      <div id="tilt-controls" hidden>
-        <div class="tilt-row">
-          <button id="tilt-toggle" class="button secondary" aria-pressed="true">摇摆：开</button>
-          <div id="tilt-pad" role="slider" tabindex="0" aria-label="左右拖动模拟摇摆，松手回正" aria-valuemin="-38" aria-valuemax="38" aria-valuenow="0">
-            <span class="tilt-track" aria-hidden="true"><span id="tilt-bubble"></span></span>
-            <span id="tilt-angle" class="number" aria-hidden="true">0°</span>
-          </div>
-          <button id="tilt-permission" class="button secondary" hidden>启用体感</button>
-        </div>
-        <p id="tilt-status" role="status" aria-live="polite"></p>
-      </div>
-      <div id="board" tabindex="0" role="application" aria-label="左右拖动瞄准，松手落下元件。也可使用左右方向键和空格。">
-        <canvas id="canvas" aria-label="元件合成游戏区域"></canvas>
-        <div id="danger-line"><span>警戒线</span></div>
-        <div id="danger-warning" role="status">小心，元件快堆满了</div>
-      </div>
-      <canvas id="effects" aria-hidden="true"></canvas>
-      <div id="unlock-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
-      <footer class="footer">
-        <button id="clear-screen" class="clear-button" disabled aria-label="清屏，已充能，棋盘为空" aria-describedby="clear-status">
-          <span class="charge-ring" aria-hidden="true"><svg viewBox="0 0 44 44"><circle class="charge-track" cx="22" cy="22" r="19"/><circle id="clear-ring" class="charge-fill" cx="22" cy="22" r="19" pathLength="1"/></svg><span>✧</span></span>
-          <span class="clear-copy"><span>清屏</span><span id="clear-status">已充能</span></span>
-        </button>
-        <div class="footer-progress">
-          <div id="progress" class="progress" aria-label="合成进度"></div>
-          <div id="hint" class="label">合成进度 1/10 · 点击屏幕落下元件</div>
-        </div>
-      </footer>
-    </section>
-
-    <section id="dex-screen" aria-label="元件图鉴" hidden>
-      <header class="dex-header">
-        <button id="back" class="back-button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4-6 6 6 6"/></svg>返回</button>
-        <h1>元件图鉴</h1>
-        <span id="dex-count" class="number accent">1/10</span>
-      </header>
-      <div class="dex-progress"><div id="dex-progress-fill"></div></div>
-      <div id="dex-grid" class="dex-grid"></div>
-    </section>
-
-    <div id="cpu-flash" aria-hidden="true" hidden></div>
-
-    <div id="settings-screen" class="overlay settings-overlay" hidden>
-      <section class="modal glass settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
-        <header class="settings-header">
-          <h1 id="settings-title">声音设置</h1>
-          <button id="close-settings" class="button secondary icon-button" aria-label="关闭声音设置" title="关闭声音设置">✕</button>
-        </header>
-        <div class="audio-setting">
-          <div class="audio-setting-heading">
-            <label for="sfx-volume">音效 <output id="sfx-percent" class="number" for="sfx-volume">80%</output></label>
-            <button id="settings-mute" class="audio-toggle" aria-label="音效" aria-pressed="true"><span class="toggle-track" aria-hidden="true"></span><span class="toggle-label">已开启</span></button>
-          </div>
-          <input id="sfx-volume" type="range" min="0" max="100" step="1" value="80" aria-valuetext="80%">
-        </div>
-        <div class="audio-setting">
-          <div class="audio-setting-heading">
-            <label for="music-volume">音乐 <output id="music-percent" class="number" for="music-volume">80%</output></label>
-            <button id="music" class="audio-toggle" aria-label="背景音乐" aria-pressed="false"><span class="toggle-track" aria-hidden="true"></span><span class="toggle-label">已关闭</span></button>
-          </div>
-          <input id="music-volume" type="range" min="0" max="100" step="1" value="80" aria-valuetext="80%">
+      <section class="wb-card">
+        <div class="wb-card-title">运行模式</div>
+        <div class="wb-mode-tabs" role="tablist" aria-label="切换游戏模式">
+          <button id="wb-mode-normal" class="wb-tab active" role="tab" aria-selected="true">经典无尽</button>
+          <button id="wb-mode-challenge" class="wb-tab" role="tab" aria-selected="false">电路挑战</button>
+          <button id="wb-mode-tilt" class="wb-tab" role="tab" aria-selected="false">摇摆体感</button>
         </div>
       </section>
-    </div>
 
-    <div id="over-screen" class="overlay" hidden>
-      <section class="modal glass" role="dialog" aria-modal="true" aria-labelledby="over-title" tabindex="-1">
-        <h1 id="over-title">本局结束</h1>
-        <p class="label over-subtitle">元件堆过了警戒线</p>
-        <div class="round-scores">
-          <div><div class="label">本局</div><div id="round-score" class="number">0</div></div>
-          <div><div id="round-best-label" class="label">最高</div><div id="round-best" class="number accent">0</div><div id="new-record">新纪录</div></div>
-        </div>
-        <dl class="round-stats">
-          <div><dt>合成次数</dt><dd id="round-merges" class="number">0</dd></div>
-          <div><dt>最高连击</dt><dd id="round-combo" class="number">×0</dd></div>
+      <!-- 经典/摇摆遥测卡片 -->
+      <section id="wb-telemetry-card" class="wb-card">
+        <div class="wb-card-title">本局遥测</div>
+        <dl class="wb-stats-grid">
+          <div><dt>最高元件</dt><dd id="wb-highest">电阻</dd></div>
+          <div><dt>合成次数</dt><dd id="wb-merges" class="number">0</dd></div>
+          <div><dt>最高连击</dt><dd id="wb-combo" class="number">×0</dd></div>
+          <div><dt>超载触发</dt><dd id="wb-oc-count" class="number">0</dd></div>
         </dl>
-        <div class="round-part">
-          <div id="round-piece"></div>
-          <div><div class="label accent">最高元件</div><h2 id="round-part-name">电阻</h2><p id="round-part-fact">阻碍电流，单位欧姆 Ω</p></div>
+        <div class="wb-record-row">
+          <span>历史最高</span>
+          <strong id="wb-best-display" class="number accent">0</strong>
         </div>
-        <button id="restart" class="button primary">再来一局</button>
-        <button id="over-dex" class="button secondary">元件图鉴</button>
       </section>
-    </div>
 
-  </main>
+      <!-- 电路挑战任务卡片 -->
+      <section id="wb-challenge-card" class="wb-card" hidden>
+        <div class="wb-card-head">
+          <span id="wb-ch-code" class="wb-chip">LAB-01</span>
+          <button id="wb-ch-switch" class="wb-link-btn">切换关卡</button>
+        </div>
+        <h2 id="wb-ch-title" class="wb-ch-title">限流保护回路</h2>
+        <p id="wb-ch-sub" class="wb-ch-sub">基础入门 · 认识二极管与滤波电容</p>
+        <div class="wb-steps-box">
+          <span class="label">剩余步数</span>
+          <strong id="wb-ch-steps" class="number">16</strong>
+        </div>
+        <div id="wb-ch-targets" class="wb-ch-targets"></div>
+        <div id="wb-ch-stars-hint" class="wb-ch-stars-hint number">★★★ ≤10步 · ★★ ≤13步</div>
+      </section>
+
+      <section class="wb-card wb-actions-card">
+        <div class="wb-card-title">快捷工具</div>
+        <div class="wb-btn-grid">
+          <button id="wb-open-dex" class="button secondary wb-btn">元件图鉴</button>
+          <button id="wb-open-challenges" class="button secondary wb-btn">挑战关卡</button>
+          <button id="wb-mute" class="button secondary wb-btn" aria-pressed="false">音效：开</button>
+          <button id="wb-settings" class="button secondary wb-btn">声音设置</button>
+          <button id="wb-restart" class="button secondary wb-btn">重开本局</button>
+          <button id="wb-home" class="button secondary wb-btn">返回主页</button>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 核心游戏区（桌面端居中工作台，手机端全屏竖屏） -->
+    <main id="app" aria-label="元件合成">
+      <canvas id="background-parts" aria-hidden="true"></canvas>
+      <canvas id="dust" aria-hidden="true"></canvas>
+
+      <!-- 标题页 -->
+      <section id="title-screen" aria-label="元件合成，开始游戏">
+        <div id="title-art" aria-hidden="true">
+          <div id="title-cpu" class="title-part"></div>
+          <div id="title-mcu" class="title-part"></div>
+          <div id="title-bjt" class="title-part"></div>
+          <div id="title-cap" class="title-part"></div>
+        </div>
+        <div class="title-copy">
+          <span class="title-badge number">WORKBENCH 2.0</span>
+          <h1>元件合成</h1>
+          <p class="label">从一颗电阻，到一枚 CPU</p>
+        </div>
+        <div class="title-actions">
+          <button id="start" class="button primary">开始经典无尽</button>
+          <button id="start-challenge" class="button challenge-cta">
+            <span>电路任务挑战</span>
+            <span id="title-stars" class="cta-pill number">★ 0/24</span>
+          </button>
+          <div class="mode-actions">
+            <button id="start-tilt" class="button secondary">摇摆体感</button>
+            <button id="title-dex" class="button secondary">元件图鉴 <span id="title-count" class="number">1/10</span></button>
+          </div>
+        </div>
+        <div class="title-best-bar">
+          <div><span class="label">经典最高</span><strong id="title-best" class="number accent">0</strong></div>
+          <div><span class="label">摇摆最高</span><strong id="title-tilt-best" class="number accent">0</strong></div>
+          <div><span class="label">挑战星数</span><strong id="title-best-stars" class="number cyan">0/24</strong></div>
+        </div>
+      </section>
+
+      <!-- 游戏主界面 -->
+      <section id="game-screen" aria-label="合成游戏" hidden>
+        <header class="hud">
+          <div class="scores">
+            <div id="score-caption" class="label">分数</div>
+            <div id="score" class="number score">0</div>
+            <div class="label best-label"><span id="best-caption">最高</span> <span id="best" class="number accent">0</span></div>
+          </div>
+          <div class="next">
+            <div class="label">下一个</div>
+            <div id="next-piece" class="next-piece"></div>
+          </div>
+          <div class="tools">
+            <button id="open-challenges" class="button secondary icon-button" aria-label="电路挑战关卡" title="电路挑战关卡">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>
+            </button>
+            <button id="open-dex" class="button secondary icon-button" aria-label="元件图鉴" title="元件图鉴">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c-3-2-7-2-10-1v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-3-1-7-1-10 1Zm0 0v15M5 8h4M5 12h4m6-4h4m-4 4h4"/></svg>
+            </button>
+            <button id="mute" class="button secondary icon-button" aria-label="关闭音效" aria-pressed="false" title="关闭音效">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 6 8H3v8h3l5 4Z"/><g class="sound-on"><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></g><g class="sound-off"><path d="m16 9 6 6m0-6-6 6"/></g></svg>
+            </button>
+            <button id="open-settings" class="button secondary icon-button" aria-label="声音设置" aria-haspopup="dialog" aria-controls="settings-screen" aria-expanded="false" title="声音设置">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v5m0 4v9M12 3v10m0 4v4M20 3v2m0 4v12M1 8h6m2 9h6m2-12h6"/></svg>
+            </button>
+            <button id="btn-restart-hud" class="button secondary icon-button" aria-label="重新开始" title="重新开始">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- 挑战模式目标条 -->
+        <div id="challenge-strip" hidden>
+          <div class="ch-strip-left">
+            <span id="ch-strip-code" class="wb-chip">LAB-01</span>
+            <div id="ch-strip-targets" class="ch-strip-targets"></div>
+          </div>
+          <div class="ch-strip-right">
+            <span class="ch-steps-pill">剩 <strong id="ch-strip-steps" class="number">16</strong> 步</span>
+          </div>
+        </div>
+
+        <!-- 超载狂热能量条 -->
+        <div id="overclock-bar" aria-label="超载狂热能量">
+          <div class="oc-track"><div id="oc-fill"></div></div>
+          <span id="oc-label" class="number">OVERCLOCK 0%</span>
+        </div>
+
+        <!-- 摇摆模式控件 -->
+        <div id="tilt-controls" hidden>
+          <div class="tilt-row">
+            <button id="tilt-toggle" class="button secondary" aria-pressed="true">摇摆：开</button>
+            <div id="tilt-pad" role="slider" tabindex="0" aria-label="左右拖动模拟摇摆，松手回正" aria-valuemin="-38" aria-valuemax="38" aria-valuenow="0">
+              <span class="tilt-track" aria-hidden="true"><span id="tilt-bubble"></span></span>
+              <span id="tilt-angle" class="number" aria-hidden="true">0°</span>
+            </div>
+            <button id="tilt-permission" class="button secondary" hidden>启用体感</button>
+          </div>
+          <p id="tilt-status" role="status" aria-live="polite"></p>
+        </div>
+
+        <!-- 物理合成棋盘 -->
+        <div id="board" tabindex="0" role="application" aria-label="左右拖动瞄准，松手落下元件。也可使用左右方向键和空格。">
+          <canvas id="canvas" aria-label="元件合成游戏区域"></canvas>
+          <div id="danger-line">
+            <span class="danger-tag">警戒线 <em id="danger-timer" class="number" hidden>2.0s</em></span>
+            <div id="danger-bar-wrap" hidden><div id="danger-bar-fill"></div></div>
+          </div>
+          <div id="danger-warning" role="status">警戒倒计时 · 元件即将溢出</div>
+        </div>
+
+        <canvas id="effects" aria-hidden="true"></canvas>
+        <div id="unlock-toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+
+        <footer class="footer">
+          <button id="clear-screen" class="clear-button" disabled aria-label="清屏，已充能，棋盘为空" aria-describedby="clear-status">
+            <span class="charge-ring" aria-hidden="true"><svg viewBox="0 0 44 44"><circle class="charge-track" cx="22" cy="22" r="19"/><circle id="clear-ring" class="charge-fill" cx="22" cy="22" r="19" pathLength="1"/></svg><span>✧</span></span>
+            <span class="clear-copy"><span>清屏</span><span id="clear-status">已充能</span></span>
+          </button>
+          <div class="footer-progress">
+            <div id="progress" class="progress" aria-label="合成进度"></div>
+            <div id="hint" class="label">合成进度 1/10 · 拖动瞄准松手落下</div>
+          </div>
+        </footer>
+      </section>
+
+      <!-- 元件图鉴与参数百科抽屉 -->
+      <section id="dex-screen" aria-label="元件图鉴与参数百科" hidden>
+        <header class="dex-header">
+          <button id="back" class="back-button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4-6 6 6 6"/></svg>返回</button>
+          <h1>元件图鉴</h1>
+          <span id="dex-count" class="number accent">1/10</span>
+        </header>
+        <div class="dex-progress"><div id="dex-progress-fill"></div></div>
+        <div id="dex-detail" class="dex-detail" aria-live="polite"></div>
+        <div id="dex-grid" class="dex-grid"></div>
+      </section>
+
+      <!-- 电路任务挑战选关抽屉 -->
+      <section id="challenge-screen" aria-label="电路任务挑战" hidden>
+        <header class="dex-header">
+          <button id="challenge-back" class="back-button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 4-6 6 6 6"/></svg>返回</button>
+          <h1>电路任务挑战</h1>
+          <span id="challenge-total-stars" class="number cyan">★ 0/24</span>
+        </header>
+        <p class="challenge-intro">8 个渐进电子工程实验：限定步数合成目标器件组合，赢取 1–3 星实验评级。</p>
+        <div id="challenge-list" class="challenge-list"></div>
+      </section>
+
+      <div id="cpu-flash" aria-hidden="true" hidden></div>
+
+      <!-- 声音设置弹窗 -->
+      <div id="settings-screen" class="overlay settings-overlay" hidden>
+        <section class="modal glass settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
+          <header class="settings-header">
+            <h1 id="settings-title">声音设置</h1>
+            <button id="close-settings" class="button secondary icon-button" aria-label="关闭声音设置" title="关闭声音设置">✕</button>
+          </header>
+          <div class="audio-setting">
+            <div class="audio-setting-heading">
+              <label for="sfx-volume">音效 <output id="sfx-percent" class="number" for="sfx-volume">80%</output></label>
+              <button id="settings-mute" class="audio-toggle" aria-label="音效" aria-pressed="true"><span class="toggle-track" aria-hidden="true"></span><span class="toggle-label">已开启</span></button>
+            </div>
+            <input id="sfx-volume" type="range" min="0" max="100" step="1" value="80" aria-valuetext="80%">
+          </div>
+          <div class="audio-setting">
+            <div class="audio-setting-heading">
+              <label for="music-volume">音乐 <output id="music-percent" class="number" for="music-volume">80%</output></label>
+              <button id="music" class="audio-toggle" aria-label="背景音乐" aria-pressed="false"><span class="toggle-track" aria-hidden="true"></span><span class="toggle-label">已关闭</span></button>
+            </div>
+            <input id="music-volume" type="range" min="0" max="100" step="1" value="80" aria-valuetext="80%">
+          </div>
+        </section>
+      </div>
+
+      <!-- 防手抖重开确认弹窗 -->
+      <div id="confirm-restart-screen" class="overlay settings-overlay" hidden>
+        <section class="modal glass confirm-panel" role="dialog" aria-modal="true" aria-labelledby="confirm-title" tabindex="-1">
+          <h1 id="confirm-title">重开本局？</h1>
+          <p class="confirm-copy">当前棋盘进度与本局连击将清空，历史最高分与图鉴解锁会完整保留。</p>
+          <div class="confirm-actions">
+            <button id="cancel-restart" class="button secondary">继续游戏</button>
+            <button id="confirm-restart" class="button primary">确认重开</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- 结算弹窗 -->
+      <div id="over-screen" class="overlay" hidden>
+        <section class="modal glass" role="dialog" aria-modal="true" aria-labelledby="over-title" tabindex="-1">
+          <h1 id="over-title">本局结束</h1>
+          <p id="over-subtitle" class="label over-subtitle">元件堆过了警戒线</p>
+          <div id="over-stars" class="over-stars" hidden></div>
+          <div class="round-scores">
+            <div><div class="label">本局</div><div id="round-score" class="number">0</div></div>
+            <div><div id="round-best-label" class="label">最高</div><div id="round-best" class="number accent">0</div><div id="new-record">新纪录</div></div>
+          </div>
+          <dl class="round-stats">
+            <div><dt>合成次数</dt><dd id="round-merges" class="number">0</dd></div>
+            <div><dt>最高连击</dt><dd id="round-combo" class="number">×0</dd></div>
+            <div><dt>投放步数</dt><dd id="round-steps" class="number">0</dd></div>
+          </dl>
+          <div id="over-knowledge" class="over-knowledge" hidden></div>
+          <div class="round-part">
+            <div id="round-piece"></div>
+            <div><div class="label accent">最高元件</div><h2 id="round-part-name">电阻</h2><p id="round-part-fact">阻碍电流，单位欧姆 Ω</p></div>
+          </div>
+          <div class="over-actions">
+            <button id="next-challenge" class="button challenge-cta" hidden>下一关实验</button>
+            <button id="restart" class="button primary">再来一局</button>
+            <button id="over-dex" class="button secondary">元件图鉴</button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- 桌面端右侧演化链与元件速查面板 -->
+    <aside id="panel-right" class="wb-panel" aria-label="元件演化链与参数速查">
+      <section class="wb-card wb-chain-card">
+        <div class="wb-card-head">
+          <span class="wb-card-title">元件演化链</span>
+          <span id="wb-dex-ratio" class="number accent">1/10</span>
+        </div>
+        <div id="wb-chain-list" class="wb-chain-list"></div>
+      </section>
+
+      <section id="inspector-card" class="wb-card wb-inspector-card" aria-label="元件参数速查卡">
+        <div class="wb-card-title">参数速查卡</div>
+        <div id="wb-inspector-body" class="wb-inspector-body"></div>
+      </section>
+    </aside>
+  </div>
 </body>
 </html>
